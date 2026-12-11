@@ -10,6 +10,8 @@
 <meta name="apple-mobile-web-app-title" content="Dastan Shop">
 <meta name="theme-color" content="#1a1a2e">
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -862,10 +864,19 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const money=n=>(n<0?'−':'')+Math.round(Math.abs(n)).toLocaleString('ru-RU')+' ₸';
 const R={products:{},deliveries:{},sales:{},categories:{}};
 let sub='',invQ='',invE=null;
+// Накладные старше 4 месяцев удаляются автоматически
+let _purged=false;
+function purgeOldInv(){
+  if(_purged)return;_purged=true;
+  const c=new Date();c.setMonth(c.getMonth()-4);const cut=iso(c);
+  Object.entries(R.deliveries||{}).forEach(([id,d])=>{
+    if(d&&d.date&&/^\d{4}-\d{2}-\d{2}/.test(d.date)&&d.date.slice(0,10)<cut)firebase.database().ref('deliveries/'+id).remove().catch(()=>{});
+  });
+}
 function initR(){
   if(!window.firebase)return;
   ['products','deliveries','sales','categories'].forEach(k=>{
-    firebase.database().ref(k).on('value',sn=>{R[k]=sn.val()||{};if(ready&&authed&&!$('#modal').innerHTML&&(tab==='stock'||tab==='rep'))render()},()=>{});
+    firebase.database().ref(k).on('value',sn=>{R[k]=sn.val()||{};if(k==='deliveries')purgeOldInv();if(ready&&authed&&!$('#modal').innerHTML&&(tab==='stock'||tab==='rep'))render()},()=>{});
   });
 }
 const rput=(path,val)=>firebase.database().ref(path).set(val).catch(e=>toast('Ошибка записи: '+e.message));
