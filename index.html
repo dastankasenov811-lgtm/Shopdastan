@@ -695,6 +695,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
       <input type="file" id="file-input" accept="image/*" style="display:none" onchange="handleFile(event)">
     </div>
     <div class="field"><label>Название товара</label><input type="text" id="f-name" placeholder="Например: Пломбир"></div>
+    <div class="field"><label>Доп. инф. (цвет, вкус, жирность…)</label><input type="text" id="f-info" placeholder="Например: клубника, 3,2%"></div>
     <div class="field"><label>Вес / объём</label><input type="text" id="f-weight" placeholder="Например: 100 г">
       <div class="unit-chip-row">
         <button type="button" class="unit-chip" onclick="setWeightUnit('мл')">мл</button>
@@ -824,6 +825,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;b
 .ii-n{font-weight:700;margin-bottom:2px}
 .tg{display:inline-block;font-size:11px;font-weight:700;border-radius:8px;padding:2px 8px}
 .tg.fast{background:#17321f;color:#7be0a5}.tg.run{background:#16283a;color:#8cc4ff}.tg.mid{background:#3a3016;color:#f5d77a}.tg.slow{background:#3a1f1c;color:#ff9a90}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal small{color:var(--mut);font-size:11px}.cd{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:9px 0;font-size:14px;position:relative}.cd.has::after{content:'';position:absolute;right:5px;top:4px;width:5px;height:5px;border-radius:50%;background:var(--gold)}.cd.td{border-color:var(--gold)}.cd.sel{background:var(--gold);color:var(--on);font-weight:800}.pie{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px}.pl{flex:1;min-width:150px;font-size:13px}.pl div{display:flex;align-items:center;gap:7px;padding:3px 0}.pl i{width:10px;height:10px;border-radius:3px;flex:none}.pl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl b{font-size:12px;white-space:nowrap}
 .tr{padding:10px 0;border-bottom:1px solid var(--line)}.tr:last-child{border:0}
 .tr .n{display:flex;justify-content:space-between;gap:8px;font-weight:700}
 </style>
@@ -885,7 +887,7 @@ const SYM={KZT:'₸',USD:'$',EUR:'€',RUB:'₽'};
 const INC=['Продажа товара','Продажа','Услуга','Аренда (доход)','Прочий доход'];
 const EXP=['Закупка товара','Зарплата','Аренда','Налоги','Коммунальные','Реклама','Транспорт','Прочее'];
 const ICONS=['🏪','🌿','🏠','🚕','🛠️','🍽️','📦','💼','🐄','🌾','🧵','📱'];
-const PER={today:'Сегодня',week:'Неделя',month:'Месяц',quarter:'Квартал',year:'Год',all:'Всё'};
+const PER={today:'Сегодня',yest:'Вчера',day:'День',week:'Неделя',month:'Месяц',quarter:'Квартал',year:'Год',all:'Всё'};
 let S=emptyState(),db=null,local=true,tab='home',period='month',branchF='all',authed=false,ready=false,chat=[],aiText='',booted=false;
 
 const cfg=()=>{const s=S.settings||{};return{cur:s.cur||'KZT',taxRate:s.taxRate!=null?s.taxRate:4,taxOn:!!s.taxOn,rates:Object.assign({KZT:1,USD:500,EUR:540,RUB:5.5},s.rates||{})}};
@@ -983,8 +985,11 @@ function put(path,val){
 }
 
 /* ---------- периоды и расчёты ---------- */
+let pickDay='';const dm2=s=>{const[y,m,d]=String(s||'').split('-');return d?d+'.'+m+'.'+y:''};
 function range(p){
   const n=new Date();let a=new Date(n.getFullYear(),n.getMonth(),n.getDate()),b=new Date(a);b.setDate(b.getDate()+1);
+  if(p==='yest'){b=new Date(a);a=new Date(a);a.setDate(a.getDate()-1);}
+  else if(p==='day'&&/^\d{4}-\d\d-\d\d$/.test(pickDay)){const[y,m,d]=pickDay.split('-').map(Number);a=new Date(y,m-1,d);b=new Date(y,m-1,d+1);}
   if(p==='week')a.setDate(a.getDate()-((a.getDay()+6)%7));
   else if(p==='month'){a=new Date(n.getFullYear(),n.getMonth(),1);b=new Date(n.getFullYear(),n.getMonth()+1,1)}
   else if(p==='quarter'){const q=Math.floor(n.getMonth()/3)*3;a=new Date(n.getFullYear(),q,1);b=new Date(n.getFullYear(),q+3,1)}
@@ -1001,14 +1006,14 @@ function prevList(){
 }
 function stats(list){
   let inc=0,exp=0,cogs=0,stockBuy=0;
-  for(const t of list){if(t.type==='income'){inc+=t.base;cogs+=t.cogs||0}else{exp+=t.base;if(t.productId)stockBuy+=t.base}}
+  for(const t of list){if(t.type==='income'){inc+=t.base;cogs+=t.cogs||0}else{exp+=t.base;if(t.productId||t.cat==='Закупка товара')stockBuy+=t.base}}
   return{inc,exp,cogs,stockBuy,cash:inc-exp,profit:inc-cogs-(exp-stockBuy)};
 }
 const delta=(c,p)=>p?`<small class="${c>=p?'ok':'bad'}">${p?((c-p)/Math.abs(p)*100>=0?'▲ ':'▼ ')+Math.abs(Math.round((c-p)/Math.abs(p)*100))+'% к прошлому':''}</small>`:'';
 
 /* ---------- общие элементы ---------- */
 function filterBar(){
-  return`<div class="chips">${ent(PER).map(([k,v])=>`<button class="chip ${period===k?'on':''}" onclick="setP('${k}')">${v}</button>`).join('')}</div>
+  return`<div class="chips">${ent(PER).filter(([k])=>k!=='day').map(([k,v])=>`<button class="chip ${period===k?'on':''}" onclick="setP('${k}')">${v}</button>`).join('')}${period==='day'?`<button class="chip on">📅 ${dm2(pickDay)}</button>`:''}</div>
   <select onchange="setB(this.value)"><option value="all">Все отрасли</option>${ent(S.branches).map(([id,b])=>`<option value="${id}" ${branchF===id?'selected':''}>${esc(b.icon||'')} ${esc(b.name)}</option>`).join('')}</select>`;
 }
 function setP(p){period=p;render()}function setB(b){branchF=b;render()}
@@ -1260,14 +1265,19 @@ function turnData(){
   return out;
 }
 function setTurn(k,v){const c=turnCfg();c[k]=Math.max(1,parseInt(v)||c[k]);put('settings/turn',c)}
-function viewTurn(){
+function turnRows(){
   const cfg=turnCfg(),today=iso(new Date());
-  const rows=turnData().map(r=>{
+  const rows=turnData().filter(r=>r.cycles.some(c=>c.sold>0)).map(r=>{
     const c=r.last,days=c.end?dayDiff(c.start,c.end):dayDiff(c.start,today);
     const kind=c.end?(days<=cfg.fast?'fast':days<=cfg.slow?'mid':'slow'):(days>cfg.slow?'slow':'run');
     const done=r.cycles.filter(x=>x.end),avg=done.length?Math.round(done.reduce((a,x)=>a+dayDiff(x.start,x.end),0)/done.length):null;
     return Object.assign(r,{days,kind,avg});
   });
+  return rows;
+}
+function viewTurn(){
+  const cfg=turnCfg();
+  const rows=turnRows();
   const ord={fast:0,run:1,mid:2,slow:3};rows.sort((a,b)=>ord[a.kind]-ord[b.kind]||a.days-b.days);
   const tag={fast:'🟢 Ходовой',run:'🔵 Продаётся',mid:'🟡 Средний',slow:'🔴 Залежался'};
   const cat=id=>{const c=R.categories[id];return c?(c.name||''):''};
@@ -1279,6 +1289,111 @@ function viewTurn(){
    <div class="muted">${esc(cat(r.p.catId)||'без категории')} · приехал ${dm(c.start)} · ${c.arr} шт</div>
    <div class="muted">${c.end?`продан за <b>${r.days} дн.</b> · закончился ${dm(c.end)}`:`идёт <b>${r.days} дн.</b> · продано ${c.sold} из ${c.arr}, осталось ${Math.max(0,c.arr-c.sold)}`}${r.cycles.length>1&&r.avg!=null?` · циклов ${r.cycles.length}, в среднем ${r.avg} дн.`:''}</div></div>`}).join(''):'<div class="muted c">Данные появятся после накладных и продаж через страницу «Продажа».</div>'}
   </div>`;
+}
+
+/* ---------- поставщики, «отложить», диаграммы, календарь ---------- */
+const skey=n=>String(n||'').replace(/[.#$\[\]\/]/g,'_').trim();
+const suppCfg=n=>((S.settings||{}).suppliers||{})[skey(n)]||{};
+function setSupp(n,k,v){const c=Object.assign({},suppCfg(n));c[k]=Math.max(0,parseFloat(v)||0);put('settings/suppliers/'+skey(n),c)}
+function costMap(){
+  const fromDel={};
+  ent(R.deliveries).map(([,d])=>d).filter(d=>d&&d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date)).forEach(d=>d.items.forEach(it=>{
+    if(!it.productId)return;const x=fromDel[it.productId]=fromDel[it.productId]||{cost:null,supplier:''};
+    if(it.price!=null)x.cost=Number(it.price);if(d.company)x.supplier=d.company;
+  }));
+  const m={};
+  new Set([...Object.keys(fromDel),...Object.keys(R.products)]).forEach(id=>{
+    const p=R.products[id]||{},f=fromDel[id]||{};
+    m[id]={cost:p.cost!=null?Number(p.cost):(f.cost!=null?f.cost:null),supplier:p.supplier||f.supplier||''};
+  });
+  return m;
+}
+const salesIn=(a,b)=>ent(R.sales).map(([id,s])=>Object.assign({id},s)).filter(s=>s.date&&s.date>=a&&s.date<b);
+function suppData(a,b){
+  const cm=costMap(),by={},prod={};let rev=0,cost=0;
+  salesIn(a,b).forEach(s=>(s.items||[]).forEach(it=>{
+    const c=cm[it.productId]||{},sup=c.supplier||'Без поставщика',q=Number(it.qty)||0,pr=Number(it.price)||0;
+    const cs=(it.cost!=null?Number(it.cost):(c.cost!=null?c.cost:0))*q,rv=pr*q;
+    const o=by[sup]=by[sup]||{rev:0,cost:0,qty:0,buy:0};o.rev+=rv;o.cost+=cs;o.qty+=q;rev+=rv;cost+=cs;
+    prod[it.name||'товар']=(prod[it.name||'товар']||0)+q;
+  }));
+  ent(R.deliveries).forEach(([,d])=>{if(d&&d.date&&d.date>=a&&d.date<b&&d.amount>0){const o=by[d.company||'Без поставщика']=by[d.company||'Без поставщика']||{rev:0,cost:0,qty:0,buy:0};o.buy+=Number(d.amount)||0}});
+  return{by,prod,rev,cost,cm};
+}
+function debtTo(n){
+  const k=String(n||'').toLowerCase();if(!k)return 0;
+  return ent(S.debts).filter(([,d])=>d.dir==='out'&&String(d.who||'').toLowerCase().includes(k)).reduce((s,[,d])=>s+(d.amount-(d.paid||0)),0);
+}
+function periodLabel(){return period==='day'?dm2(pickDay):PER[period]}
+function otherExp(a,b){return listFor(a,b,'all').filter(t=>t.type==='expense'&&!t.productId&&t.cat!=='Закупка товара').reduce((s,t)=>s+t.base,0)}
+function viewSupp(){
+  const[a,b]=range(period),D=suppData(a,b),oth=otherExp(a,b),free=D.rev-D.cost-oth,cm=D.cm;
+  const kinds={};turnRows().forEach(r=>{const s=(cm[r.pid]||{}).supplier||'Без поставщика';const o=kinds[s]=kinds[s]||{fast:0,slow:0,n:0};o.n++;if(r.kind==='fast')o.fast++;if(r.kind==='slow')o.slow++});
+  const rows=Object.entries(D.by).sort((x,y)=>y[1].cost-x[1].cost);
+  return`<div class="card"><b>💰 Что отложить · ${esc(periodLabel())}</b>
+  <table style="margin-top:8px">
+   <tr><td>Продано (по сканеру)</td><td>${money(D.rev)}</td></tr>
+   <tr><td>Отложить поставщикам</td><td class="bad"><b>${money(D.cost)}</b></td></tr>
+   <tr><td>Аренда, зарплаты и прочее</td><td class="bad">${money(oth)}</td></tr>
+   <tr><td><b>Можно забрать себе</b></td><td class="${free>=0?'ok':'bad'}"><b>${money(free)}</b></td></tr>
+  </table>
+  <div class="muted" style="margin-top:6px">Отложить = закупочная цена проданного товара. Если у товара нет закупочной цены (не было накладной), он считается с нулевой.</div></div>
+  <div class="card"><b>🏢 По поставщикам · ${esc(periodLabel())}</b>
+  ${rows.length?rows.map(([n,o])=>{
+    const k=kinds[n]||{fast:0,slow:0,n:0},c=suppCfg(n),debt=debtTo(n);
+    const adv=!k.n?'📊 Мало данных':k.fast>k.slow?'📈 Брать больше':k.slow>k.fast?'📉 Брать меньше':'➖ Оставить как есть';
+    const miss=c.min>0&&o.cost>0&&o.cost<c.min?`<div class="muted">До минимального заказа не хватает <b>${money(c.min-o.cost)}</b></div>`:'';
+    return`<div class="tr"><div class="n"><span>${esc(n)}</span><span class="tg mid">${adv}</span></div>
+    <div class="muted">продано ${Math.round(o.qty*100)/100} шт на ${money(o.rev)} · закуплено ${money(o.buy)}</div>
+    <div>отложить <b class="bad">${money(o.cost)}</b> · прибыль <b class="ok">${money(o.rev-o.cost)}</b></div>
+    ${debt>0?`<div class="bad">Долг поставщику: ${money(debt)}</div>`:''}${miss}
+    ${n==='Без поставщика'?'':`<div class="row" style="margin-top:6px"><div><label>Мин. заказ, ₸</label><input type="number" inputmode="numeric" value="${c.min||''}" placeholder="0" onchange="setSupp(${JSON.stringify(n).replace(/"/g,'&quot;')},'min',this.value)"></div><div><label>В коробке, шт</label><input type="number" inputmode="numeric" value="${c.pack||''}" placeholder="0" onchange="setSupp(${JSON.stringify(n).replace(/"/g,'&quot;')},'pack',this.value)"></div></div>${c.pack>0?`<div class="muted">Заказывайте кратно ${c.pack} шт</div>`:''}`}</div>`}).join(''):'<div class="muted c">За этот период продаж через сканер нет</div>'}
+  </div>`;
+}
+const PIE_COL=['#e8c547','#4cc2a5','#e8795a','#8f7ae8','#6aa8f0','#a3d65c','#e88fc0','#9aa0a6'];
+function pie(items,vf){
+  items=items.filter(x=>x.v>0).sort((x,y)=>y.v-x.v);
+  if(items.length>8){const rest=items.slice(7).reduce((s,x)=>s+x.v,0);items=items.slice(0,7).concat([{l:'Прочее',v:rest}])}
+  const tot=items.reduce((s,x)=>s+x.v,0);if(!tot)return'<div class="muted c">Нет данных</div>';
+  const C=2*Math.PI*40;let acc=0;
+  const arcs=items.map((x,i)=>{const len=x.v/tot*C,s=`<circle cx="60" cy="60" r="40" fill="none" stroke="${PIE_COL[i%8]}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}" transform="rotate(-90 60 60)"/>`;acc+=len;return s}).join('');
+  return`<div class="pie"><svg viewBox="0 0 120 120" width="130" height="130"><circle cx="60" cy="60" r="40" fill="none" stroke="var(--card2)" stroke-width="22"/>${arcs}</svg>
+  <div class="pl">${items.map((x,i)=>`<div><i style="background:${PIE_COL[i%8]}"></i><span>${esc(x.l)}</span><b>${vf(x.v)} · ${Math.round(x.v/tot*100)}%</b></div>`).join('')}</div></div>`;
+}
+function viewPies(){
+  const[a,b]=range(period),D=suppData(a,b),oth=otherExp(a,b),profit=Math.max(0,D.rev-D.cost-oth);
+  const qf=v=>Math.round(v*100)/100+' шт';
+  return`<div class="card"><b>🥧 Диаграммы · ${esc(periodLabel())}</b>
+  <div class="muted" style="margin-top:8px"><b>1. Куда делись продажи</b></div>${pie([{l:'Отложить поставщикам',v:D.cost},{l:'Аренда, зарплаты, прочее',v:oth},{l:'Прибыль',v:profit}],money)}
+  <div class="muted" style="margin-top:10px"><b>2. Сколько продано (товары)</b></div>${pie(Object.entries(D.prod).map(([l,v])=>({l,v})),qf)}
+  <div class="muted" style="margin-top:10px"><b>3. Сколько отложить по компаниям</b></div>${pie(Object.entries(D.by).map(([l,o])=>({l,v:o.cost})),money)}
+  <div class="muted" style="margin-top:10px"><b>4. Сколько трачу на компании (закупки)</b></div>${pie(Object.entries(D.by).map(([l,o])=>({l,v:o.buy})),money)}</div>`;
+}
+let calM='';
+const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+function calGo(d){const[y,m]=calM.split('-').map(Number),n=new Date(y,m-1+d,1);calM=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');render()}
+function calPick(d){period='day';pickDay=d;render()}
+function viewCal(){
+  const now=new Date();if(!calM)calM=pickDay&&period==='day'?pickDay.slice(0,7):now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  const[y,m]=calM.split('-').map(Number),first=new Date(y,m-1,1),off=(first.getDay()+6)%7,dim=new Date(y,m,0).getDate();
+  const act=new Set();allTx().forEach(t=>t.date&&act.add(t.date));ent(R.sales).forEach(([,s])=>s.date&&act.add(s.date));
+  const today=iso(now);let cells='';
+  for(let i=0;i<off;i++)cells+='<span></span>';
+  for(let d=1;d<=dim;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');cells+=`<button class="cd ${act.has(ds)?'has':''} ${ds===today?'td':''} ${period==='day'&&pickDay===ds?'sel':''}" onclick="calPick('${ds}')">${d}</button>`}
+  return`<div class="card"><b>📅 Календарь</b>
+  <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="calGo(-1)">◀</button><b style="text-align:center;flex:1">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="calGo(1)">▶</button></div>
+  <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>
+  <div class="muted" style="margin-top:6px">Нажмите на число, чтобы увидеть отчёт за этот день. Точка — в этот день что-то было.</div></div>`;
+}
+function delPeriod(){
+  const[a,b]=range(period),list=listFor(a,b),br=branchF==='all'?'все отрасли':bname(branchF);
+  if(!list.length){toast('За этот период операций нет');return}
+  const sum=list.reduce((s,t)=>s+(t.type==='income'?t.base:-t.base),0);
+  if(!confirm(`Удалить ${list.length} операций за «${periodLabel()}» (${br})?\nИтог по ним: ${money(sum)}.\nЭто нельзя отменить.`))return;
+  list.forEach(t=>put('tx/'+t.id,null));
+  const sl=branchF==='all'?salesIn(a,b):[];
+  if(sl.length&&confirm(`Удалить ещё ${sl.length} записей продаж за этот период (они нужны для отчёта «Проходимость»)?`))sl.forEach(s=>rput('sales/'+s.id,null));
+  toast('Удалено: '+list.length);
 }
 
 /* ---------- склад ---------- */
@@ -1331,7 +1446,8 @@ function viewRep(){
   <div class="card"><b>Отрасли: сравнение</b><table><tr><th></th><th>Доход</th><th>Расход</th><th>Прибыль</th></tr>${ent(S.branches).map(([id,b])=>{const s=stats(m[id]||[]);return`<tr><td>${esc(b.icon||'')} ${esc(b.name)}</td><td>${money(s.inc)}</td><td>${money(s.exp)}</td><td><b>${money(s.profit)}</b></td></tr>`}).join('')}</table></div>
   <div class="card"><b>Куда уходят деньги</b>${cl.length?cl.map(([k,v])=>`<div style="margin-top:8px"><div class="row"><span>${esc(k)}</span><span style="text-align:right">${money(v)}</span></div><div class="bar"><i style="width:${v/cmax*100}%;background:var(--bad)"></i></div></div>`).join(''):'<div class="muted">Нет расходов</div>'}</div>
   ${pr.length?`<div class="card"><b>Лучшие товары по прибыли</b>${pr.map(([id,p])=>`<div class="item"><div class="m"><div>${esc(S.products[id]?S.products[id].name:'товар удалён')}</div><div class="muted">продано ${p.q}</div></div><b class="ok">${money(p.r-p.c)}</b></div>`).join('')}</div>`:''}
-   ${viewTurn()}`;
+   ${viewSupp()}${viewPies()}${viewCal()}${viewTurn()}
+   <button class="btn ghost full" style="margin-top:4px" onclick="delPeriod()">🗑 Удалить операции: ${esc(periodLabel())}</button>`;
 }
 
 /* ---------- ИИ ---------- */
@@ -1746,12 +1862,18 @@ function saleNetBadge(){
   b.className='sl-net'+((off||n)?' show':'');
   b.textContent=(off?'📴 нет сети':'⏳ отправка')+(n?' · в очереди: '+n:'');
 }
+function saleCostOf(pid){
+  const p=(window._products||{})[pid];if(p&&p.cost!=null)return Number(p.cost);
+  let best=null;
+  Object.values(window._deliveries||{}).forEach(d=>{if(!d||!d.date||!Array.isArray(d.items))return;d.items.forEach(it=>{if(it&&it.productId===pid&&it.price!=null&&(!best||d.date>=best.d))best={d:d.date,c:Number(it.price)};});});
+  return best?best.c:null;
+}
 function saleReceipt(items){return items.filter(x=>x.qty>0).map(x=>x.name+' '+x.qty+'шт по '+x.price).join('\n');}
 function saleFinish(){
-  const items=saleItems.filter(x=>Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0}));
+  const items=saleItems.filter(x=>Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0,cost:saleCostOf(x.id)}));
   if(!items.length)return;
-  const total=items.reduce((a,x)=>a+Math.round(x.price*x.qty),0);
-  const rec={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:getTodayStr(),ts:Date.now(),total,items,note:saleReceipt(items)};
+  const total=items.reduce((a,x)=>a+Math.round(x.price*x.qty),0),cogs=Math.round(items.reduce((a,x)=>a+(x.cost||0)*x.qty,0));
+  const rec={cogs,id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:getTodayStr(),ts:Date.now(),total,items,note:saleReceipt(items)};
   // локально сразу минусуем остаток (может уйти в минус — это нормально)
   items.forEach(x=>{const p=(window._products||{})[x.productId];if(p)p.qty=(Number(p.qty)||0)-x.qty;});
   try{localStorage.setItem('ds_cache_products',JSON.stringify(window._products||{}));}catch(e){}
@@ -1778,7 +1900,7 @@ async function saleSend(rec){
   const ref=(p)=>window._ref(window._db,p);
   if((await saleTO(window._get(ref('sales/'+rec.id)),8000)).exists())return; // уже отправлено раньше
   const br=await saleBranch();
-  await saleTO(window._set(ref('fin/tx/'+rec.id),{type:'income',branch:br,cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,note:rec.note,ts:rec.ts}),8000);
+  await saleTO(window._set(ref('fin/tx/'+rec.id),{type:'income',branch:br,cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,cogs:rec.cogs||0,note:rec.note,ts:rec.ts}),8000);
   for(const x of rec.items){
     const cur=Number((await saleTO(window._get(ref('products/'+x.productId+'/qty')),8000)).val())||0;
     await saleTO(window._set(ref('products/'+x.productId+'/qty'),Math.round((cur-x.qty)*1000)/1000),8000);
@@ -2101,7 +2223,7 @@ function renderProducts(){
       priceHtml=minP===maxP?minP+' ₸':'от '+minP+' ₸';
       variantsHtml=`<div class="card-variants">${vArr.map(v=>`<span class="card-variant-chip">${v.weight||''}</span>`).join('')}</div>`;
     }
-    card.innerHTML=`<div class="card-img">${p.imageUrl?`<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`:`<span class="card-emoji">${p.emoji||'📦'}</span>`}</div><div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${p.weight||'—'}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
+    card.innerHTML=`<div class="card-img">${p.imageUrl?`<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`:`<span class="card-emoji">${p.emoji||'📦'}</span>`}</div><div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${p.weight||'—'}${p.info?' · '+p.info:''}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
     card.onclick=()=>openProductModal(p);grid.appendChild(card);
   });
 }
@@ -2110,7 +2232,7 @@ function renderProducts(){
 function openProductModal(p){
   editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
-  document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
+  document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
   document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';
   buildCatSelect();
   const cur=navStack[navStack.length-1];const defCat=p?p.catId:(cur.type==='products'&&cur.catId!=='all'?cur.catId:'');
@@ -2207,7 +2329,8 @@ async function saveProduct(){
   else if(pendingLookupImageUrl){imageUrl=pendingLookupImageUrl;}
   const qtyRaw=parseFloat(document.getElementById('f-qty').value);
   const oldQty=editingId&&window._products[editingId]?window._products[editingId].qty:0;
-  const data={name,weight,price:isNaN(price)?0:price,catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:isNaN(qtyRaw)?(oldQty||0):qtyRaw,updatedAt:Date.now()};
+  const oldP=(editingId&&window._products[editingId])||{};
+  const data={name,weight,info:document.getElementById('f-info').value.trim(),price:isNaN(price)?0:price,catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:isNaN(qtyRaw)?(oldQty||0):qtyRaw,supplier:oldP.supplier||null,cost:oldP.cost!=null?oldP.cost:null,updatedAt:Date.now()};
   if(validBarcodes.length){
     const barcodesObj={};
     validBarcodes.forEach((v,i)=>{barcodesObj['b'+i]=v;});
@@ -3097,10 +3220,11 @@ function invFileB64(f){
     r.readAsDataURL(f);
   });
 }
+function invCategoryLines(){return Object.entries(window._categories||{}).map(([id,c])=>id+' | '+(c.parentId&&window._categories[c.parentId]?window._categories[c.parentId].name+' > ':'')+c.name).join('\n')||'(категорий пока нет)';}
 function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+(p.weight?' | '+p.weight:'')).join('\n');}
 async function invAnalyze(b64s){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. match_id ставь только при уверенном совпадении (тот же вид товара, бренд и вес). Сегодня '+getTodayStr()+'.';
-  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Каталог магазина (ID | название | вес):\n'+invCatalogLines()}])}]})});
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"КОРОТКОЕ название: только вид товара и бренд/марка в кавычках, БЕЗ веса, объёма, жирности, фасовки, упаковки и цвета/вкуса. Пример: вместо Творог зернистый \"Продукты Наших Ферм\" - 0,6% жир. ПАКЕТ 300г пиши Творог зернистый \"Продукты Наших Ферм\"","info":"доп. информация из полного названия: цвет, вкус, жирность, тип упаковки и т.п. кратко через запятую (вес и объём сюда не писать, они в weight), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь только при уверенном совпадении (тот же вид товара, бренд и вес). Сегодня '+getTodayStr()+'.';
+  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес):\n'+invCatalogLines()}])}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
   const txt=(j.content&&j.content[0]&&j.content[0].text)||'';
@@ -3116,7 +3240,11 @@ async function invAnalyze(b64s){
     let matchId='',matchedBy='';
     if(barcode){matchId=invFindByBarcode(barcode);if(matchId)matchedBy='barcode';}
     if(!matchId&&it.match_id&&prods[it.match_id]){matchId=it.match_id;matchedBy='name';}
-    return{name:String(it.name).trim(),weight:it.weight?String(it.weight):'',unit:it.unit?String(it.unit):'',qty,price,sum,barcode,matchId,matchedBy,
+    const cats=window._categories||{};let catId='',newCat='';
+    if(it.category_id&&cats[it.category_id])catId=it.category_id;
+    else if(it.new_category){const nm=String(it.new_category).trim(),ex=Object.entries(cats).find(([,c])=>(c.name||'').trim().toLowerCase()===nm.toLowerCase());if(ex)catId=ex[0];else newCat=nm;}
+    const short=(it.short_name&&String(it.short_name).trim())||String(it.name).trim();
+    return{name:short,fullName:String(it.name).trim(),info:it.info?String(it.info).trim():'',catId,newCat,aiCat:!!(catId||newCat),weight:it.weight?String(it.weight):'',unit:it.unit?String(it.unit):'',qty,price,sum,barcode,matchId,matchedBy,
       addNew:true,updatePrice:false,saleManual:null,bindBarcode:true,bcEdited:false,nameEdited:false,lookup:null,lookupState:'',useLookup:true};
   });
   if(!items.length)throw new Error('позиции не найдены на фото');
@@ -3277,7 +3405,8 @@ function invSetCost(i,v){const n=invNum(v);invEach(i,it=>{it.price=n;it.sum=(n!=
 function invSetQty(i,v){const n=invNum(v),it=invData.items[i];it.qty=n;if(n!=null&&it.price!=null)it.sum=Math.round(n*it.price*100)/100;invRenderRows();}
 function invSetSale(i,v){const n=invNum(v);invEach(i,it=>{it.saleManual=n;});invRenderRows();}
 function invSetName(i,v){const g=invGroups().find(x=>x.idx.includes(i)),lead=invData.items[g?g.lead:i];if(g&&g.n>1)lead.gname=v;else lead.name=v;lead.nameEdited=true;}
-function invSetCat(i,v){invEach(i,it=>{it.catId=v;});}
+function invSetCat(i,v){invEach(i,it=>{if(v.indexOf('new:')===0){it.catId='';it.newCat=v.slice(4);}else{it.catId=v;it.newCat='';}});}
+function invSetInfo(i,v){invData.items[i].info=v.trim();}
 function invAddNew(i,v){invEach(i,it=>{it.addNew=v;});invRenderRows();}
 function invSplit(i){invData.items[i].solo=true;invRenderRows();}
 function invAddBc(i){const it=invData.items[i];(it.extraBcs=it.extraBcs||[]).push('');invRenderRows();}
@@ -3301,8 +3430,13 @@ function invCard(g,gi){
   h+='<div class="ic-btns"><button class="ic-b" onclick="invToggle('+i0+')">'+(isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(isDone?' on':'')+'" onclick="invDone('+i0+')">✓</button></div>';
   if(isOpen){
     h+='<div class="ic-panel">';
-    if(g.n===1)h+='<select class="inv-in" onchange="invMatch('+i0+',this.value)"><option value="">➕ Новый товар</option>'+(lead.matchId?invOptions().replace('value="'+esc2(lead.matchId)+'"','value="'+esc2(lead.matchId)+'" selected'):invOptions())+'</select>';
+    if(!p){
+      const cats=Object.entries(window._categories||{}).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru')),cv=lead.catId||d.catId||'';
+      h+='<div class="inv-lbl">Категория'+(lead.aiCat?' <span class="ic-tag">✨ ИИ</span>':'')+'</div><select class="inv-in" onchange="invSetCat('+i0+',this.value)"><option value="">— без категории —</option>'+(lead.newCat?'<option value="new:'+esc2(lead.newCat)+'" selected>✨ Новая: '+esc2(lead.newCat)+'</option>':'')+cats.map(([id,c])=>'<option value="'+esc2(id)+'" '+(id===cv&&!lead.newCat?'selected':'')+'>'+(c.parentId&&window._categories[c.parentId]?esc2(window._categories[c.parentId].name)+' › ':'')+esc2(c.name)+'</option>').join('')+'</select>';
+      h+='<div class="inv-lbl">Доп. инф. (цвет, вкус, жирность…)</div><input class="inv-in" value="'+esc2(lead.info||'')+'" placeholder="Например: клубника, 3,2%" onchange="invSetInfo('+i0+',this.value)">';
+    }
     if(p){
+      h+='<button class="ic-mini" style="margin-bottom:6px" onclick="invMatch('+i0+',\'\')">✕ Это другой товар</button>';
       h+='<div class="inv-ok">✓ Есть в каталоге'+(lead.matchedBy==='barcode'?' (по штрихкоду)':lead.matchedBy==='name'?' (по названию)':'')+(p.price?' · сейчас '+fmt(p.price)+' ₸':'')+' · остаток '+fmt(p.qty||0)+'</div>';
       if(invBarcodeUsable(lead)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(lead.barcode)))
         h+='<label class="inv-chk"><input type="checkbox" '+(lead.bindBarcode?'checked':'')+' onchange="invData.items['+i0+'].bindBarcode=this.checked"> Привязать штрихкод к этому товару</label>';
@@ -3319,8 +3453,6 @@ function invCard(g,gi){
       if(g.n===1)h+='<div id="inv-lk-'+i0+'">'+invLookupHtml(i0)+'</div>';
       h+='<label class="inv-chk"><input type="checkbox" '+(lead.addNew?'checked':'')+' onchange="invAddNew('+i0+',this.checked)"> Добавить в каталог</label>';
       h+='<div class="inv-lbl">Название</div><input class="inv-in" value="'+esc2(name)+'" onchange="invSetName('+i0+',this.value)">';
-      const cats=Object.entries(window._categories||{}).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru')),cv=lead.catId||d.catId||'';
-      h+='<div class="inv-lbl">Категория</div><select class="inv-in" onchange="invSetCat('+i0+',this.value)"><option value="">— без категории —</option>'+cats.map(([id,c])=>'<option value="'+esc2(id)+'" '+(id===cv?'selected':'')+'>'+(c.parentId&&window._categories[c.parentId]?esc2(window._categories[c.parentId].name)+' › ':'')+esc2(c.name)+'</option>').join('')+'</select>';
       h+='<label class="ic-photo">'+(lead.photoUrl?'<img src="'+esc2(lead.photoUrl)+'" alt="">':'')+'📷 '+(lead.photoUrl?'Изменить фото':'Добавить фото')+'<input type="file" accept="image/*" hidden onchange="invPhoto('+i0+',this)"></label>';
     }
     h+='</div>';
@@ -3346,6 +3478,20 @@ async function invSave(){
   btn.disabled=true;btn.textContent='Записываю…';
   const ok=[],bad=[],ref=p=>window._ref(window._db,p),gs=invGroups();
   let added=0,withBc=0,withImg=0;
+  // 0) новые категории, предложенные ИИ
+  try{
+    const made={};
+    for(const g of gs){const lead=g.items[0];
+      if(lead.matchId||!lead.addNew||lead.catId||!lead.newCat)continue;
+      const nm=lead.newCat.trim(),key=nm.toLowerCase();
+      if(!made[key]){
+        const ex=Object.entries(window._categories||{}).find(([,c])=>(c.name||'').trim().toLowerCase()===key);
+        if(ex)made[key]=ex[0];
+        else{const nr=window._push(ref('categories'));await window._set(nr,{name:nm,emoji:'🗂️',imageUrl:null});made[key]=nr.key;ok.push('Новая категория: '+nm);}
+      }
+      g.items.forEach(x=>{x.catId=made[key];x.newCat='';});
+    }
+  }catch(e){bad.push('категории: '+e.message);}
   // 1) новые товары: одна карточка каталога на группу (одинаковая цена = один товар с несколькими штрихкодами)
   for(const g of gs){
     const lead=g.items[0];
@@ -3356,14 +3502,15 @@ async function invSave(){
       let weight=ws.length===1?ws[0]:'',img=lead.photoUrl||null;
       if(g.n===1&&lead.useLookup&&lead.lookup){
         const L=lead.lookup;
-        if(!lead.nameEdited)name=(L.brand&&!String(L.name).toLowerCase().includes(String(L.brand).toLowerCase())?L.brand+' ':'')+L.name;
+        if(!lead.nameEdited&&!lead.fullName)name=(L.brand&&!String(L.name).toLowerCase().includes(String(L.brand).toLowerCase())?L.brand+' ':'')+L.name;
         weight=L.weight||weight;
         if(!img)img=L.imageUrl&&/^https?:\/\//.test(L.imageUrl)?L.imageUrl:null;
       }
       const bcs=[];
       g.items.forEach(x=>{if(invBarcodeUsable(x)&&!bcs.includes(x.barcode))bcs.push(x.barcode);});
       (lead.extraBcs||[]).forEach(v=>{v=invDigits(v);if(v&&!bcs.includes(v))bcs.push(v);});
-      const data={name,weight,price:invSaleOf(lead,d)||0,catId:lead.catId||d.catId||'',emoji:'📦',imageUrl:img,qty:Math.round(g.qty*1000)/1000,updatedAt:Date.now()};
+      const infos=[...new Set(g.items.map(x=>x.info||'').filter(Boolean))];
+      const data={name,weight,info:infos.join(' · '),supplier:company,cost:lead.price!=null?lead.price:null,price:invSaleOf(lead,d)||0,catId:lead.catId||d.catId||'',emoji:'📦',imageUrl:img,qty:Math.round(g.qty*1000)/1000,updatedAt:Date.now()};
       if(bcs.length){const o={};bcs.forEach((v,k)=>{o['b'+k]=v;});data.barcodes=o;data.barcode=bcs[0];withBc++;}
       const nr=window._push(ref('products'));await window._set(nr,data);
       g.items.forEach(x=>{x.newPid=nr.key;});added++;if(img)withImg++;
@@ -3376,6 +3523,9 @@ async function invSave(){
     if(!it.matchId)continue;
     const p=(window._products||{})[it.matchId];if(!p)continue;
     try{
+      if(it.price!=null){await window._set(ref('products/'+it.matchId+'/cost'),it.price);}
+      await window._set(ref('products/'+it.matchId+'/supplier'),company);
+      if(it.info&&!p.info)await window._set(ref('products/'+it.matchId+'/info'),it.info);
       if(it.updatePrice){const sale=invSaleOf(it,d);if(sale!=null&&!p.variants){await window._set(ref('products/'+it.matchId+'/price'),sale);upd++;}}
       if(it.bindBarcode&&invBarcodeUsable(it)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(it.barcode))){
         const list=invBcOf(p);list.push(it.barcode);
