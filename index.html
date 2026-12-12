@@ -1087,7 +1087,7 @@ function viewHome(){
   <div class="chips">${['Магазин','Дача','Аренда','Услуги'].map(n=>`<button class="chip" onclick="quickBranch('${n}')">+ ${n}</button>`).join('')}</div>
   <button class="btn full" onclick="branchForm()">Добавить свою отрасль</button></div>`;
   const U=getUI();
-  return`<h2>${esc(U.title)}</h2>${filterBar()}${U.blocks.map(renderBlock).join('')}${U.blocks.length?'':'<div class="card muted c">На главной нет блоков. Попросите ИИ на вкладке ✨, например: «добавь график».</div>'}<button class="fab" onclick="txForm()">+</button>`;
+  return`<h2>${esc(U.title)}</h2>${filterBar()}${U.blocks.map(renderBlock).join('')}${viewPlans()}${U.blocks.length?'':'<div class="card muted c">На главной нет блоков. Попросите ИИ на вкладке ✨, например: «добавь график».</div>'}<button class="fab" onclick="txForm()">+</button>`;
 }
 function branchRows(list){
   const m={};for(const t of list){const b=m[t.branch]=m[t.branch]||[];b.push(t)}
@@ -1367,6 +1367,7 @@ function viewSavePage(){
    <tr><td>Аренда, зарплаты, прочее</td><td class="bad">${money(K.other)}</td></tr>
    <tr><td>Резерв ${K.rp}%</td><td class="bad">${money(K.res)}</td></tr>
    <tr><td><b>Можно забрать себе</b></td><td class="${K.take>0?'ok':'bad'}"><b>${money(K.take)}</b></td></tr></table></div>
+  ${planWeekTotal()>0?`<div class="card"><b>🎯 Платежи и накопления</b><div class="muted" style="margin-top:4px">Откладывать каждую неделю: <b class="bad">${money(planWeekTotal())}</b> (см. «Главная» → «Планы и платежи»)</div></div>`:''}
   <div class="card"><b>Отложить на каждую компанию</b>${rows.length?rows.map(([n,o])=>`<div class="item"><div class="m">${esc(n)}</div><b class="bad">${money(o.cost)}</b></div>`).join(''):'<div class="muted c">Продаж через сканер за этот период нет</div>'}
    ${K.other>0?`<div class="item"><div class="m">Аренда, зарплаты, прочее</div><b class="bad">${money(K.other)}</b></div>`:''}</div>
   <div class="muted">Отложить = закупочная цена проданного товара. Если у товара нет закупочной цены (не было накладной), он считается с нулевой.</div>`;
@@ -1420,8 +1421,8 @@ function viewPies(){
 let calM='';
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 function calGo(d){const[y,m]=calM.split('-').map(Number),n=new Date(y,m-1+d,1);calM=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');render()}
-let calDay='';
-function calPick(d){keep(()=>{calDay=d;render()})}
+let calDay='',calEdit=false;
+function calPick(d){keep(()=>{calDay=d;calEdit=false;render()})}
 function dayStat(d){const l=allTx().filter(t=>t.date===d&&(branchF==='all'||t.branch===branchF)),s=stats(l);return{l,inc:s.inc,exp:s.exp,net:s.inc-s.exp}}
 function viewCal(){
   const now=new Date();if(!calM)calM=calDay?calDay.slice(0,7):now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
@@ -1433,7 +1434,7 @@ function viewCal(){
   let day='';
   if(calDay){const s=dayStat(calDay);day=`<div style="background:var(--card2);border-radius:12px;padding:10px 12px;margin-top:10px"><b>${dm2(calDay)}</b>
    <table style="margin-top:4px"><tr><td>Доход</td><td class="ok">${money(s.inc)}</td></tr><tr><td>Расход</td><td class="bad">${money(s.exp)}</td></tr><tr><td><b>Итого за день</b></td><td class="${s.net>=0?'ok':'bad'}"><b>${money(s.net)}</b></td></tr></table>
-   ${s.l.length?`<button class="btn ghost full" style="margin-top:8px" onclick="delDay()">🗑 Удалить операции: ${dm2(calDay)}</button>`:'<div class="muted">В этот день операций нет</div>'}</div>`}
+   ${s.l.length?`<div class="row" style="margin-top:8px"><button class="btn ghost sm" onclick="keep(()=>{calEdit=!calEdit;render()})">✏️ Изменить</button><button class="btn ghost sm" onclick="delDay()">🗑 Удалить</button></div>`+(calEdit?`<div class="muted" style="margin:8px 0 2px">Нажмите на операцию, чтобы изменить:</div>`+s.l.map(t=>`<div class="item" onclick="txForm('${t.id}')"><div class="m"><div>${esc(t.cat||'')}</div><div class="muted">${esc(String(t.note||'').split('\n')[0])}</div></div><b class="${t.type==='income'?'ok':'bad'}">${t.type==='income'?'+':'−'}${money(t.base).replace('−','')}</b></div>`).join(''):''):'<div class="muted">В этот день операций нет</div>'}</div>`}
   return`<div class="card"><b>📅 Календарь</b>
   <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="keep(()=>calGo(-1))">◀</button><b style="text-align:center;flex:1">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="keep(()=>calGo(1))">▶</button></div>
   <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>${day||'<div class="muted" style="margin-top:6px">Нажмите на число — увидите доход и расход за этот день.</div>'}</div>`;
@@ -1454,15 +1455,97 @@ function delPeriod(){
   toast('Удалено: '+list.length);
 }
 
+/* ---------- планы и платежи ---------- */
+const plansList=()=>ent(S.plans);
+const _t0=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
+function planNext(p){
+  if(p.type==='once'){const[y,m,d]=String(p.due||'').split('-').map(Number);return new Date(y,(m||1)-1,d||1)}
+  const t0=_t0(),cl=(y,m)=>new Date(y,m,Math.min(p.day||1,new Date(y,m+1,0).getDate()));
+  let c=cl(t0.getFullYear(),t0.getMonth());if(c<t0)c=cl(t0.getFullYear(),t0.getMonth()+1);
+  if(p.paidFor===iso(c))c=cl(c.getFullYear(),c.getMonth()+1);
+  return c;
+}
+function planCalc(p){
+  const due=planNext(p),days=Math.round((due-_t0())/864e5),saved=p.type==='once'?(p.saved||0):(p.cycle===iso(due)?(p.saved||0):0);
+  const remain=Math.max(0,(p.amount||0)-saved);
+  return{due,days,saved,remain,late:days<0,perWeek:remain/Math.max(1,days/7),perMonth:remain/Math.max(1,days/30)};
+}
+const planWeekTotal=()=>plansList().reduce((s,[,p])=>{const c=planCalc(p);return s+(c.late?c.remain:c.perWeek)},0);
+function viewPlans(){
+  const L=plansList().map(([id,p])=>[id,p,planCalc(p)]).sort((a,b)=>a[2].due-b[2].due);
+  return`<div class="card"><div class="row" style="align-items:center"><b style="flex:1">🎯 Планы и платежи</b><button class="btn sm" style="width:auto" onclick="planAdd()">+ Добавить</button></div>
+  ${L.length?`<div class="muted" style="margin:6px 0">Откладывать каждую неделю: <b class="bad">${money(planWeekTotal())}</b></div>`+L.map(([id,p,c])=>{
+    const pct=p.amount>0?Math.min(100,Math.round(c.saved/p.amount*100)):0;
+    return`<div class="tr"><div class="n"><b>${esc(p.name||'Платёж')}</b><span class="tg mid">${p.type==='once'?'единоразово':'каждый месяц'}</span></div>
+    <div class="muted">${money(p.amount)} · до ${dm2(iso(c.due))} · ${c.late?'<span class="bad">просрочено на '+(-c.days)+' дн.</span>':'осталось '+c.days+' дн.'}</div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="muted">отложено ${money(c.saved)} из ${money(p.amount)}</div>
+    ${c.remain>0?`<div>Откладывать: <b class="bad">${money(c.late?c.remain:c.perWeek)}</b> в неделю · <b>${money(c.late?c.remain:c.perMonth)}</b> в месяц</div>`:'<div class="ok"><b>Всё накоплено ✓</b></div>'}
+    <div class="row" style="margin-top:8px"><button class="btn ghost sm" onclick="planAddSaved('${id}')">+ Отложил</button><button class="btn ghost sm" onclick="planPaid('${id}')">✓ Оплачено</button><button class="btn ghost sm" style="flex:0 0 44px" onclick="planForm('','${id}')">✎</button></div></div>`}).join(''):'<div class="muted" style="margin-top:6px">Здесь копятся платежи: кредиты, долги, крупные покупки. Нажмите «+ Добавить».</div>'}</div>`;
+}
+function planAdd(){
+  modal(`<h3>Что добавить?</h3>
+  <button class="btn full" onclick="planForm('once')">💳 Единоразовый платёж<br><small>накопить сумму к дате</small></button>
+  <button class="btn ghost full" style="margin-top:8px" onclick="planForm('monthly')">🔁 Ежемесячный платёж<br><small>кредит, долг: каждый месяц</small></button>`);
+}
+let dp={y:0,m:0,sel:'',mode:'date'};
+function dpDraw(){
+  const el=$('#dpc');if(!el)return;
+  if(dp.mode==='day'){
+    el.innerHTML='<div class="cal">'+Array.from({length:31},(_,i)=>`<button class="cd ${dp.sel===i+1?'sel':''}" onclick="dp.sel=${i+1};dpDraw()">${i+1}</button>`).join('')+'</div>'+(dp.sel?`<div class="muted" style="margin-top:6px">Платить каждого ${dp.sel} числа</div>`:'');return;
+  }
+  const first=new Date(dp.y,dp.m,1),off=(first.getDay()+6)%7,dim=new Date(dp.y,dp.m+1,0).getDate(),today=iso(new Date());let c='';
+  for(let i=0;i<off;i++)c+='<span></span>';
+  for(let d=1;d<=dim;d++){const ds=dp.y+'-'+String(dp.m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');c+=`<button class="cd ${ds===today?'td':''} ${dp.sel===ds?'sel':''}" onclick="dp.sel='${ds}';dpDraw()">${d}</button>`}
+  el.innerHTML=`<div class="row" style="align-items:center;margin-bottom:6px"><button class="chip" onclick="dpGo(-1)">◀</button><b style="flex:1;text-align:center">${MONTHS[dp.m]} ${dp.y}</b><button class="chip" onclick="dpGo(1)">▶</button></div><div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${c}</div>${dp.sel?`<div class="muted" style="margin-top:6px">Накопить до ${dm2(dp.sel)}</div>`:''}`;
+}
+function dpGo(d){const n=new Date(dp.y,dp.m+d,1);dp.y=n.getFullYear();dp.m=n.getMonth();dpDraw()}
+function planForm(type,id){
+  const p=id?S.plans[id]:{type,name:'',amount:''};type=p.type;const n=new Date();
+  dp={y:n.getFullYear(),m:n.getMonth(),sel:type==='once'?(p.due||''):(p.day||''),mode:type==='once'?'date':'day'};
+  if(type==='once'&&p.due){const[y,m]=p.due.split('-').map(Number);dp.y=y;dp.m=m-1}
+  modal(`<h3>${id?'Изменить':type==='once'?'Единоразовый платёж':'Ежемесячный платёж'}</h3>
+  <label>На что</label><input id="pl_name" value="${esc(p.name||'')}" placeholder="Например: кредит, аренда, ремонт">
+  <label>Сумма, ₸</label><input id="pl_amt" type="number" inputmode="numeric" value="${p.amount||''}">
+  <label>${type==='once'?'До какого числа накопить':'Какого числа каждого месяца платить'}</label><div id="dpc"></div>
+  <button class="btn full" style="margin-top:10px" onclick="planSave('${type}',${id?`'${id}'`:'null'})">Сохранить</button>
+  ${id?`<button class="btn red full" style="margin-top:8px" onclick="if(confirm('Удалить этот платёж?')){put('plans/${id}',null);closeM()}">Удалить</button>`:''}`);
+  dpDraw();
+}
+function planSave(type,id){
+  const name=$('#pl_name').value.trim(),amount=parseFloat($('#pl_amt').value)||0;
+  if(!name||amount<=0){toast('Укажите название и сумму');return}
+  if(!dp.sel){toast(type==='once'?'Выберите дату в календаре':'Выберите число месяца');return}
+  const old=id?S.plans[id]:{};
+  const d=Object.assign({},old,{type,name,amount});
+  if(type==='once')d.due=dp.sel;else d.day=dp.sel;
+  put('plans/'+(id||uid()),d);closeM();
+}
+function planAddSaved(id){
+  const p=S.plans[id],c=planCalc(p),v=parseFloat(prompt('Сколько отложили, ₸?',Math.round(c.late?c.remain:c.perWeek))||'');
+  if(!(v>0))return;
+  put('plans/'+id,Object.assign({},p,{saved:c.saved+v,cycle:p.type==='monthly'?iso(c.due):p.cycle||''}));
+}
+function planPaid(id){
+  const p=S.plans[id];
+  if(p.type==='once'){if(confirm('Платёж «'+p.name+'» оплачен? Он будет убран из списка.'))put('plans/'+id,null);return}
+  const c=planCalc(p);put('plans/'+id,Object.assign({},p,{saved:0,cycle:'',paidFor:iso(c.due)}));toast('Оплачено, следующий платёж — в следующем месяце');
+}
+
 /* ---------- склад ---------- */
+let stockSort='asc';
+function toggleStock(){stockSort=stockSort==='asc'?'desc':'asc';keep(()=>render())}
 function viewStock(){
-  const ps=ent(S.products).filter(([,p])=>branchF==='all'||p.branch===branchF);
-  const val=ps.reduce((s,[,p])=>s+Math.max(p.qty,0)*(p.cost||0),0),pot=ps.reduce((s,[,p])=>s+Math.max(p.qty,0)*(p.price||0),0);
+  const cm=costMap(),cats=R.categories||{};
+  let rows=ent(R.products).map(([id,p])=>({id,name:p.name||'Товар',sub:[p.weight,p.info].filter(Boolean).join(' · '),cat:(cats[p.catId]||{}).name||'',qty:Number(p.qty)||0,cost:(cm[id]||{}).cost||0,price:Number(p.price)||0,cat_:1}));
+  ent(S.products).filter(([,p])=>branchF==='all'||p.branch===branchF).forEach(([id,p])=>rows.push({id,name:p.name,sub:'',cat:'',qty:Number(p.qty)||0,cost:p.cost||0,price:p.price||0,legacy:1}));
+  rows.sort((a,b)=>stockSort==='asc'?a.qty-b.qty:b.qty-a.qty);
+  const val=rows.reduce((s,r)=>s+Math.max(r.qty,0)*r.cost,0),pot=rows.reduce((s,r)=>s+Math.max(r.qty,0)*r.price,0);
   return`<h2>Склад</h2>
   <select onchange="setB(this.value)"><option value="all">Все отрасли</option>${ent(S.branches).map(([id,b])=>`<option value="${id}" ${branchF===id?'selected':''}>${esc(b.icon||'')} ${esc(b.name)}</option>`).join('')}</select>
   <div class="grid"><div class="kpi"><small>Стоимость остатков</small><b>${money(val)}</b></div><div class="kpi"><small>Если продать всё</small><b>${money(pot)}</b></div></div>
-  <div class="card">${ps.length?ps.map(([id,p])=>`<div class="item" onclick="prodForm('${id}')"><div class="ic">${bicon(p.branch)}</div><div class="m"><div>${esc(p.name)}</div><div class="muted">себест. ${money(p.cost||0)} · цена ${money(p.price||0)}</div></div><b class="${p.min>0&&p.qty<=p.min?'bad':''}">${p.qty} ${esc(p.unit||'шт')}</b></div>`).join(''):'<div class="muted c">Товаров пока нет</div>'}</div>
-  <button class="btn full" onclick="prodForm()">+ Добавить товар</button>
+  <button class="btn ghost full" style="margin-bottom:8px" onclick="toggleStock()">${stockSort==='asc'?'↑ Сначала меньше всего (нажмите — больше всего)':'↓ Сначала больше всего (нажмите — меньше всего)'}</button>
+  <div class="card">${rows.length?rows.map(r=>`<div class="item" ${r.legacy?`onclick="prodForm('${r.id}')"`:''}><div class="m"><div>${esc(r.name)}</div><div class="muted">${[r.cat,r.sub].filter(Boolean).map(esc).join(' · ')}${r.cat||r.sub?' · ':''}${r.cost?'закуп. '+money(r.cost)+' · ':''}цена ${money(r.price)}</div></div><b class="${r.qty<=0?'bad':''}" style="white-space:nowrap">${Math.round(r.qty*100)/100} шт</b></div>`).join(''):'<div class="muted c">Товаров пока нет</div>'}</div>
   <button class="btn ghost full" style="margin-top:8px" onclick="sub='inv';render()">📄 Накладные · ${invList().length}</button>`;
 }
 function prodForm(id){
