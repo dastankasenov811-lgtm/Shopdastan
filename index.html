@@ -1532,6 +1532,52 @@ function planPaid(id){
   const c=planCalc(p);put('plans/'+id,Object.assign({},p,{saved:0,cycle:'',paidFor:iso(c.due)}));toast('Оплачено, следующий платёж — в следующем месяце');
 }
 
+/* ---------- что заказать ---------- */
+const coverDays=()=>{const v=(S.settings||{}).coverDays;return v>0?Number(v):7};
+function setCover(v){keep(()=>put('settings/coverDays',Math.max(1,parseFloat(v)||7)))}
+function orderData(){
+  const cm=costMap(),today=iso(new Date()),t0=new Date();t0.setDate(t0.getDate()-30);const from=iso(t0);
+  const sales=ent(R.sales).map(([,s])=>s).filter(s=>s.date&&s.date>=from);
+  const oldest=sales.reduce((m,s)=>s.date<m?s.date:m,today),age=Math.max(7,Math.min(30,dayDiff(oldest,today)+1));
+  const sold={};sales.forEach(s=>(s.items||[]).forEach(it=>{sold[it.productId]=(sold[it.productId]||0)+(Number(it.qty)||0)}));
+  const cover=coverDays(),by={};
+  ent(R.products).forEach(([id,p])=>{
+    const v=(sold[id]||0)/age;if(!(v>0))return;
+    const qty=Number(p.qty)||0,c=cm[id]||{},sup=c.supplier||'Без поставщика',cfg=sup==='Без поставщика'?{}:suppCfg(sup);
+    let need=Math.ceil(v*cover-qty);if(need<=0)return;
+    if(cfg.pack>0)need=Math.ceil(need/cfg.pack)*cfg.pack;
+    const o=by[sup]=by[sup]||{items:[],sum:0};
+    o.items.push({name:p.name||'Товар',info:p.info||'',qty,need,v,days:qty>0?Math.floor(qty/v):0,cost:c.cost||0});o.sum+=need*(c.cost||0);
+  });
+  Object.values(by).forEach(o=>o.items.sort((a,b)=>a.days-b.days));
+  return by;
+}
+function orderText(n,o){
+  return'Здравствуйте! Заказ для Dastan Shop:\n'+o.items.map(x=>'• '+x.name+(x.info?' ('+x.info+')':'')+' — '+x.need+' шт').join('\n')+'\nСпасибо!';
+}
+function orderSend(i){
+  const by=orderData(),n=Object.keys(by)[i],o=by[n];if(!o)return;
+  const ph=String((suppCfg(n).phone||'')).replace(/\D/g,''),url='https://wa.me/'+ph+'?text='+encodeURIComponent(orderText(n,o));
+  window.open(url,'_blank');
+}
+function orderCopy(i){
+  const by=orderData(),n=Object.keys(by)[i],o=by[n];if(!o)return;
+  const t=orderText(n,o);(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Скопировано')).catch(()=>prompt('Скопируйте текст:',t));
+}
+function setSuppPhone(n,v){const c=Object.assign({},suppCfg(n));c.phone=String(v||'').trim();put('settings/suppliers/'+skey(n),c)}
+function viewOrder(){
+  const by=orderData(),names=Object.keys(by).sort((a,b)=>by[b].sum-by[a].sum);
+  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Склад</button><h2>🛒 Что заказать</h2>
+  <div class="card"><label>Хватить товара на, дней</label><input type="number" inputmode="numeric" value="${coverDays()}" onchange="setCover(this.value)">
+  <div class="muted" style="margin-top:6px">Считается по продажам за последние 30 дней: сколько уходит в день, сколько на складе, сколько не хватит. Берётся кратно коробке, если она указана у поставщика.</div></div>
+  ${names.length?names.map((n,i)=>{const o=by[n],c=n==='Без поставщика'?{}:suppCfg(n),short=c.min>0&&o.sum<c.min;
+    return`<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(n)}</b><b>${money(o.sum)}</b></div>
+    ${short?`<div class="bad" style="font-size:13px">До минимального заказа (${money(c.min)}) не хватает ${money(c.min-o.sum)}</div>`:''}
+    ${o.items.map(x=>`<div class="item"><div class="m"><div>${esc(x.name)}${x.info?' <span class="muted">'+esc(x.info)+'</span>':''}</div><div class="muted">остаток ${Math.round(x.qty*100)/100} · уходит ~${Math.round(x.v*10)/10}/день · ${x.qty<=0?'<span class="bad">нет в наличии</span>':'хватит на '+x.days+' дн.'}</div></div><b>${x.need} шт</b></div>`).join('')}
+    ${n==='Без поставщика'?'<div class="muted">У этих товаров не указан поставщик (появится после накладной).</div>':`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="orderSend(${i})">📲 WhatsApp</button><button class="btn ghost sm" onclick="orderCopy(${i})">Скопировать</button></div>
+    <label style="margin-top:8px">Телефон поставщика (для WhatsApp)</label><input type="tel" value="${esc(c.phone||'')}" placeholder="77001234567" onchange="setSuppPhone(${JSON.stringify(n).replace(/"/g,'&quot;')},this.value)">`}</div>`}).join(''):'<div class="card muted c">Пока ничего заказывать не нужно или нет продаж через сканер за последние 30 дней.</div>'}`;
+}
+
 /* ---------- склад ---------- */
 let stockSort='asc';
 function toggleStock(){stockSort=stockSort==='asc'?'desc':'asc';keep(()=>render())}
@@ -1546,6 +1592,7 @@ function viewStock(){
   <div class="grid"><div class="kpi"><small>Стоимость остатков</small><b>${money(val)}</b></div><div class="kpi"><small>Если продать всё</small><b>${money(pot)}</b></div></div>
   <button class="btn ghost full" style="margin-bottom:8px" onclick="toggleStock()">${stockSort==='asc'?'↑ Сначала меньше всего (нажмите — больше всего)':'↓ Сначала больше всего (нажмите — меньше всего)'}</button>
   <div class="card">${rows.length?rows.map(r=>`<div class="item" ${r.legacy?`onclick="prodForm('${r.id}')"`:''}><div class="m"><div>${esc(r.name)}</div><div class="muted">${[r.cat,r.sub].filter(Boolean).map(esc).join(' · ')}${r.cat||r.sub?' · ':''}${r.cost?'закуп. '+money(r.cost)+' · ':''}цена ${money(r.price)}</div></div><b class="${r.qty<=0?'bad':''}" style="white-space:nowrap">${Math.round(r.qty*100)/100} шт</b></div>`).join(''):'<div class="muted c">Товаров пока нет</div>'}</div>
+  <button class="btn full" style="margin-bottom:8px" onclick="keep(()=>{sub='order';render()})">🛒 Что заказать</button>
   <button class="btn ghost full" style="margin-top:8px" onclick="sub='inv';render()">📄 Накладные · ${invList().length}</button>`;
 }
 function prodForm(id){
@@ -1888,7 +1935,7 @@ function render(){
   applyTheme();
   const vt=visTabs();if(!vt.some(t=>t[0]===tab))tab=vt[0][0];
   const focus=document.activeElement&&document.activeElement.id;
-  $('#app').innerHTML=(tab==='stock'&&sub==='inv')?viewInv():VIEWS[tab]();
+  $('#app').innerHTML=(tab==='stock'&&sub==='inv')?viewInv():(tab==='stock'&&sub==='order')?viewOrder():VIEWS[tab]();
   $('#nav').innerHTML=vt.map(x=>`<button class="${tab===x[0]?'on':''}" onclick="go('${x[0]}')"><span>${esc(x[1])}</span>${esc(x[2])}</button>`).join('');
   if(focus==='aiin'&&$('#aiin'))$('#aiin').focus();
 }
