@@ -1326,29 +1326,73 @@ function debtTo(n){
 }
 function periodLabel(){return period==='day'?dm2(pickDay):PER[period]}
 function otherExp(a,b){return listFor(a,b,'all').filter(t=>t.type==='expense'&&!t.productId&&t.cat!=='Закупка товара').reduce((s,t)=>s+t.base,0)}
-function viewSupp(){
-  const[a,b]=range(period),D=suppData(a,b),oth=otherExp(a,b),free=D.rev-D.cost-oth,cm=D.cm;
+const keep=fn=>{const y=window.scrollY;fn();window.scrollTo(0,y)};
+const reservePct=()=>{const v=(S.settings||{}).reservePct;return v!=null&&!isNaN(v)?Number(v):10};
+function setReserve(v){keep(()=>put('settings/reservePct',Math.max(0,Math.min(100,parseFloat(v)||0))))}
+function core(){
+  const list=inPeriod(),st=stats(list),[a,b]=range(period),D=suppData(a,b),sid=new Set(Object.keys(R.sales||{}));
+  const legacy=list.filter(t=>t.type==='income'&&!sid.has(t.id)).reduce((s,t)=>s+(t.cogs||0),0);
+  const cogs=legacy+D.cost,other=st.exp-st.stockBuy,profit=st.inc-cogs-other,rp=reservePct(),res=Math.max(0,profit)*rp/100;
+  const free=profit-res,take=Math.max(0,Math.min(free,st.cash));
+  return{st,D,a,b,cogs,other,profit,rp,res,take,limited:st.cash<free,cm:D.cm};
+}
+function frozen(cm){
+  let all=0,slow=0;const slowIds=new Set(turnRows().filter(r=>r.kind==='slow').map(r=>r.pid));
+  ent(R.products).forEach(([id,p])=>{const q=Number(p.qty)||0,c=(cm[id]||{}).cost;if(q>0&&c>0){all+=q*c;if(slowIds.has(id))slow+=q*c}});
+  return{all,slow};
+}
+function viewTop(){
+  const K=core(),fz=frozen(K.cm),st=K.st;
+  return`<div class="card"><table>
+   <tr><td>Доход (продажи)</td><td class="ok">${money(st.inc)}</td></tr>
+   <tr><td>Закупка проданного (отложить)</td><td class="bad">${money(K.cogs)}</td></tr>
+   <tr><td>Аренда, зарплаты, прочее</td><td class="bad">${money(K.other)}</td></tr>
+   <tr><td><b>Прибыль</b></td><td><b>${money(K.profit)}</b></td></tr>
+   <tr><td>Резерв <input type="number" inputmode="numeric" value="${K.rp}" onchange="setReserve(this.value)" style="width:54px;padding:4px 6px;display:inline-block"> %</td><td class="bad">${money(K.res)}</td></tr>
+   <tr><td><b>Можно забрать себе</b></td><td class="${K.take>0?'ok':'bad'}"><b style="font-size:18px">${money(K.take)}</b></td></tr>
+  </table>${K.limited?'<div class="muted" style="margin-top:6px">⚠ Ограничено кассой: деньги ушли в товар, свободных денег меньше прибыли.</div>':''}</div>
+  <div class="card"><b>💵 Касса и склад</b><table style="margin-top:6px">
+   <tr><td>Касса (доход − все расходы)</td><td class="${st.cash>=0?'ok':'bad'}">${money(st.cash)}</td></tr>
+   <tr><td>Закуплено на склад</td><td>${money(st.stockBuy)}</td></tr>
+   <tr><td>Заморожено в товаре сейчас</td><td>${money(fz.all)}</td></tr>
+   <tr><td>из них долго не продаётся</td><td class="bad">${money(fz.slow)}</td></tr>
+  </table><div class="muted" style="margin-top:6px">Чем дольше товар лежит, тем больше денег в нём заморожено и тем меньше можно забрать и закупить.</div></div>`;
+}
+function backBar(t){return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Отчёты</button><h2>${t}</h2>${filterBar()}`}
+function viewSavePage(){
+  const K=core(),rows=Object.entries(K.D.by).filter(([,o])=>o.cost>0).sort((x,y)=>y[1].cost-x[1].cost);
+  return backBar('Сколько отложить на что')+`<div class="card"><table>
+   <tr><td>Продано (по сканеру)</td><td>${money(K.D.rev)}</td></tr>
+   <tr><td>Отложить поставщикам</td><td class="bad"><b>${money(K.D.cost)}</b></td></tr>
+   <tr><td>Аренда, зарплаты, прочее</td><td class="bad">${money(K.other)}</td></tr>
+   <tr><td>Резерв ${K.rp}%</td><td class="bad">${money(K.res)}</td></tr>
+   <tr><td><b>Можно забрать себе</b></td><td class="${K.take>0?'ok':'bad'}"><b>${money(K.take)}</b></td></tr></table></div>
+  <div class="card"><b>Отложить на каждую компанию</b>${rows.length?rows.map(([n,o])=>`<div class="item"><div class="m">${esc(n)}</div><b class="bad">${money(o.cost)}</b></div>`).join(''):'<div class="muted c">Продаж через сканер за этот период нет</div>'}
+   ${K.other>0?`<div class="item"><div class="m">Аренда, зарплаты, прочее</div><b class="bad">${money(K.other)}</b></div>`:''}</div>
+  <div class="muted">Отложить = закупочная цена проданного товара. Если у товара нет закупочной цены (не было накладной), он считается с нулевой.</div>`;
+}
+function viewSuppPage(){
+  const D=core().D,cm=D.cm;
   const kinds={};turnRows().forEach(r=>{const s=(cm[r.pid]||{}).supplier||'Без поставщика';const o=kinds[s]=kinds[s]||{fast:0,slow:0,n:0};o.n++;if(r.kind==='fast')o.fast++;if(r.kind==='slow')o.slow++});
   const rows=Object.entries(D.by).sort((x,y)=>y[1].cost-x[1].cost);
-  return`<div class="card"><b>💰 Что отложить · ${esc(periodLabel())}</b>
-  <table style="margin-top:8px">
-   <tr><td>Продано (по сканеру)</td><td>${money(D.rev)}</td></tr>
-   <tr><td>Отложить поставщикам</td><td class="bad"><b>${money(D.cost)}</b></td></tr>
-   <tr><td>Аренда, зарплаты и прочее</td><td class="bad">${money(oth)}</td></tr>
-   <tr><td><b>Можно забрать себе</b></td><td class="${free>=0?'ok':'bad'}"><b>${money(free)}</b></td></tr>
-  </table>
-  <div class="muted" style="margin-top:6px">Отложить = закупочная цена проданного товара. Если у товара нет закупочной цены (не было накладной), он считается с нулевой.</div></div>
-  <div class="card"><b>🏢 По поставщикам · ${esc(periodLabel())}</b>
-  ${rows.length?rows.map(([n,o])=>{
-    const k=kinds[n]||{fast:0,slow:0,n:0},c=suppCfg(n),debt=debtTo(n);
+  return backBar('Поставщики')+(rows.length?rows.map(([n,o])=>{
+    const k=kinds[n]||{fast:0,slow:0,n:0},c=suppCfg(n),debt=debtTo(n),q=JSON.stringify(n).replace(/"/g,'&quot;');
     const adv=!k.n?'📊 Мало данных':k.fast>k.slow?'📈 Брать больше':k.slow>k.fast?'📉 Брать меньше':'➖ Оставить как есть';
     const miss=c.min>0&&o.cost>0&&o.cost<c.min?`<div class="muted">До минимального заказа не хватает <b>${money(c.min-o.cost)}</b></div>`:'';
-    return`<div class="tr"><div class="n"><span>${esc(n)}</span><span class="tg mid">${adv}</span></div>
+    return`<div class="card"><div class="n"><b>${esc(n)}</b><span class="tg mid">${adv}</span></div>
     <div class="muted">продано ${Math.round(o.qty*100)/100} шт на ${money(o.rev)} · закуплено ${money(o.buy)}</div>
     <div>отложить <b class="bad">${money(o.cost)}</b> · прибыль <b class="ok">${money(o.rev-o.cost)}</b></div>
     ${debt>0?`<div class="bad">Долг поставщику: ${money(debt)}</div>`:''}${miss}
-    ${n==='Без поставщика'?'':`<div class="row" style="margin-top:6px"><div><label>Мин. заказ, ₸</label><input type="number" inputmode="numeric" value="${c.min||''}" placeholder="0" onchange="setSupp(${JSON.stringify(n).replace(/"/g,'&quot;')},'min',this.value)"></div><div><label>В коробке, шт</label><input type="number" inputmode="numeric" value="${c.pack||''}" placeholder="0" onchange="setSupp(${JSON.stringify(n).replace(/"/g,'&quot;')},'pack',this.value)"></div></div>${c.pack>0?`<div class="muted">Заказывайте кратно ${c.pack} шт</div>`:''}`}</div>`}).join(''):'<div class="muted c">За этот период продаж через сканер нет</div>'}
-  </div>`;
+    ${n==='Без поставщика'?'':`<div class="row" style="margin-top:6px"><div><label>Мин. заказ, ₸</label><input type="number" inputmode="numeric" value="${c.min||''}" placeholder="0" onchange="setSupp(${q},'min',this.value)"></div><div><label>В коробке, шт</label><input type="number" inputmode="numeric" value="${c.pack||''}" placeholder="0" onchange="setSupp(${q},'pack',this.value)"></div></div>${c.pack>0?`<div class="muted">Заказывайте кратно ${c.pack} шт</div>`:''}`}</div>`}).join(''):'<div class="card muted c">За этот период продаж через сканер нет</div>');
+}
+function viewSuppMini(){
+  const K=core();
+  return`<div class="card"><b>🏢 По поставщикам · ${esc(periodLabel())}</b>${pie(Object.entries(K.D.by).map(([l,o])=>({l,v:o.cost})),money)}
+  <button class="btn ghost full" style="margin-top:8px" onclick="keep(()=>{sub='supp';render()})">Подробно по поставщикам →</button></div>`;
+}
+function viewSaveBtn(){
+  return`<div class="card"><b>💰 Что отложить</b><div class="muted" style="margin:4px 0 8px">Сколько нужно отложить и на что</div>
+  <button class="btn full" onclick="keep(()=>{sub='save';render()})">Сколько нужно отложить на что →</button></div>`;
 }
 const PIE_COL=['#e8c547','#4cc2a5','#e8795a','#8f7ae8','#6aa8f0','#a3d65c','#e88fc0','#9aa0a6'];
 function pie(items,vf){
@@ -1360,30 +1404,44 @@ function pie(items,vf){
   return`<div class="pie"><svg viewBox="0 0 120 120" width="130" height="130"><circle cx="60" cy="60" r="40" fill="none" stroke="var(--card2)" stroke-width="22"/>${arcs}</svg>
   <div class="pl">${items.map((x,i)=>`<div><i style="background:${PIE_COL[i%8]}"></i><span>${esc(x.l)}</span><b>${vf(x.v)} · ${Math.round(x.v/tot*100)}%</b></div>`).join('')}</div></div>`;
 }
+let pieTab=1;
+function setPie(n){keep(()=>{pieTab=n;render()})}
 function viewPies(){
-  const[a,b]=range(period),D=suppData(a,b),oth=otherExp(a,b),profit=Math.max(0,D.rev-D.cost-oth);
-  const qf=v=>Math.round(v*100)/100+' шт';
+  const K=core(),D=K.D,qf=v=>Math.round(v*100)/100+' шт';
+  const T=[[1,'1. Продажи','Куда делись продажи',()=>pie([{l:'Закупка проданного',v:K.cogs},{l:'Аренда, зарплаты, прочее',v:Math.max(0,K.other)},{l:'Резерв',v:K.res},{l:'Можно забрать',v:Math.max(0,K.profit-K.res)}],money)],
+   [2,'2. Товары','Сколько продано (товары)',()=>pie(Object.entries(D.prod).map(([l,v])=>({l,v})),qf)],
+   [3,'3. Отложить','Сколько отложить по компаниям',()=>pie(Object.entries(D.by).map(([l,o])=>({l,v:o.cost})),money)],
+   [4,'4. Закупки','Сколько трачу на компании (закупки)',()=>pie(Object.entries(D.by).map(([l,o])=>({l,v:o.buy})),money)]];
+  const cur=T.find(x=>x[0]===pieTab)||T[0];
   return`<div class="card"><b>🥧 Диаграммы · ${esc(periodLabel())}</b>
-  <div class="muted" style="margin-top:8px"><b>1. Куда делись продажи</b></div>${pie([{l:'Отложить поставщикам',v:D.cost},{l:'Аренда, зарплаты, прочее',v:oth},{l:'Прибыль',v:profit}],money)}
-  <div class="muted" style="margin-top:10px"><b>2. Сколько продано (товары)</b></div>${pie(Object.entries(D.prod).map(([l,v])=>({l,v})),qf)}
-  <div class="muted" style="margin-top:10px"><b>3. Сколько отложить по компаниям</b></div>${pie(Object.entries(D.by).map(([l,o])=>({l,v:o.cost})),money)}
-  <div class="muted" style="margin-top:10px"><b>4. Сколько трачу на компании (закупки)</b></div>${pie(Object.entries(D.by).map(([l,o])=>({l,v:o.buy})),money)}</div>`;
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0">${T.map(x=>`<button class="chip ${x[0]===cur[0]?'on':''}" onclick="setPie(${x[0]})">${x[1]}</button>`).join('')}</div>
+  <div class="muted"><b>${cur[2]}</b></div>${cur[3]()}</div>`;
 }
 let calM='';
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 function calGo(d){const[y,m]=calM.split('-').map(Number),n=new Date(y,m-1+d,1);calM=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');render()}
-function calPick(d){period='day';pickDay=d;render()}
+let calDay='';
+function calPick(d){keep(()=>{calDay=d;render()})}
+function dayStat(d){const l=allTx().filter(t=>t.date===d&&(branchF==='all'||t.branch===branchF)),s=stats(l);return{l,inc:s.inc,exp:s.exp,net:s.inc-s.exp}}
 function viewCal(){
-  const now=new Date();if(!calM)calM=pickDay&&period==='day'?pickDay.slice(0,7):now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  const now=new Date();if(!calM)calM=calDay?calDay.slice(0,7):now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
   const[y,m]=calM.split('-').map(Number),first=new Date(y,m-1,1),off=(first.getDay()+6)%7,dim=new Date(y,m,0).getDate();
   const act=new Set();allTx().forEach(t=>t.date&&act.add(t.date));ent(R.sales).forEach(([,s])=>s.date&&act.add(s.date));
   const today=iso(now);let cells='';
   for(let i=0;i<off;i++)cells+='<span></span>';
-  for(let d=1;d<=dim;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');cells+=`<button class="cd ${act.has(ds)?'has':''} ${ds===today?'td':''} ${period==='day'&&pickDay===ds?'sel':''}" onclick="calPick('${ds}')">${d}</button>`}
+  for(let d=1;d<=dim;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');cells+=`<button class="cd ${act.has(ds)?'has':''} ${ds===today?'td':''} ${calDay===ds?'sel':''}" onclick="calPick('${ds}')">${d}</button>`}
+  let day='';
+  if(calDay){const s=dayStat(calDay);day=`<div style="background:var(--card2);border-radius:12px;padding:10px 12px;margin-top:10px"><b>${dm2(calDay)}</b>
+   <table style="margin-top:4px"><tr><td>Доход</td><td class="ok">${money(s.inc)}</td></tr><tr><td>Расход</td><td class="bad">${money(s.exp)}</td></tr><tr><td><b>Итого за день</b></td><td class="${s.net>=0?'ok':'bad'}"><b>${money(s.net)}</b></td></tr></table>
+   ${s.l.length?`<button class="btn ghost full" style="margin-top:8px" onclick="delDay()">🗑 Удалить операции: ${dm2(calDay)}</button>`:'<div class="muted">В этот день операций нет</div>'}</div>`}
   return`<div class="card"><b>📅 Календарь</b>
-  <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="calGo(-1)">◀</button><b style="text-align:center;flex:1">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="calGo(1)">▶</button></div>
-  <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>
-  <div class="muted" style="margin-top:6px">Нажмите на число, чтобы увидеть отчёт за этот день. Точка — в этот день что-то было.</div></div>`;
+  <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="keep(()=>calGo(-1))">◀</button><b style="text-align:center;flex:1">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="keep(()=>calGo(1))">▶</button></div>
+  <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>${day||'<div class="muted" style="margin-top:6px">Нажмите на число — увидите доход и расход за этот день.</div>'}</div>`;
+}
+function delDay(){
+  const s=dayStat(calDay);if(!s.l.length)return;
+  if(!confirm(`Удалить ${s.l.length} операций за ${dm2(calDay)}?\nДоход ${money(s.inc)}, расход ${money(s.exp)}.\nЭто нельзя отменить.`))return;
+  s.l.forEach(t=>put('tx/'+t.id,null));toast('Удалено: '+s.l.length);
 }
 function delPeriod(){
   const[a,b]=range(period),list=listFor(a,b),br=branchF==='all'?'все отрасли':bname(branchF);
@@ -1432,21 +1490,18 @@ function viewRep(){
   const prods={};for(const t of list)if(t.type==='income'&&t.productId){const p=prods[t.productId]=prods[t.productId]||{q:0,r:0,c:0};p.q+=t.qty;p.r+=t.base;p.c+=t.cogs||0}
   const pr=Object.entries(prods).sort((a,b)=>(b[1].r-b[1].c)-(a[1].r-a[1].c)).slice(0,8);
   const m={};for(const t of list){(m[t.branch]=m[t.branch]||[]).push(t)}
+  if(sub==='save')return viewSavePage();
+  if(sub==='supp')return viewSuppPage();
   return`<h2>Отчёты</h2>${filterBar()}
-  <div class="card"><table>
-   <tr><td>Доход</td><td class="ok">${money(st.inc)}</td></tr>
-   <tr><td>Себестоимость проданного</td><td>${money(st.cogs)}</td></tr>
-   <tr><td>Прочие расходы</td><td class="bad">${money(st.exp-st.stockBuy)}</td></tr>
-   <tr><td><b>Прибыль</b></td><td><b>${money(st.profit)}</b> ${delta(st.profit,ps&&ps.profit)}</td></tr>
-   <tr><td>Закупки товара (склад)</td><td>${money(st.stockBuy)}</td></tr>
-   <tr><td>Движение денег</td><td>${money(st.cash)}</td></tr>
-   ${st.inc?`<tr><td>Рентабельность</td><td>${Math.round(st.profit/st.inc*100)}%</td></tr>`:''}
-  </table></div>
-  <div class="card"><b>Динамика</b>${chart(list)}</div>
+  ${viewTop()}
+  ${viewPies()}
+  ${viewSaveBtn()}
+  ${viewSuppMini()}
+  ${viewCal()}
   <div class="card"><b>Отрасли: сравнение</b><table><tr><th></th><th>Доход</th><th>Расход</th><th>Прибыль</th></tr>${ent(S.branches).map(([id,b])=>{const s=stats(m[id]||[]);return`<tr><td>${esc(b.icon||'')} ${esc(b.name)}</td><td>${money(s.inc)}</td><td>${money(s.exp)}</td><td><b>${money(s.profit)}</b></td></tr>`}).join('')}</table></div>
   <div class="card"><b>Куда уходят деньги</b>${cl.length?cl.map(([k,v])=>`<div style="margin-top:8px"><div class="row"><span>${esc(k)}</span><span style="text-align:right">${money(v)}</span></div><div class="bar"><i style="width:${v/cmax*100}%;background:var(--bad)"></i></div></div>`).join(''):'<div class="muted">Нет расходов</div>'}</div>
   ${pr.length?`<div class="card"><b>Лучшие товары по прибыли</b>${pr.map(([id,p])=>`<div class="item"><div class="m"><div>${esc(S.products[id]?S.products[id].name:'товар удалён')}</div><div class="muted">продано ${p.q}</div></div><b class="ok">${money(p.r-p.c)}</b></div>`).join('')}</div>`:''}
-   ${viewSupp()}${viewPies()}${viewCal()}${viewTurn()}
+   ${viewTurn()}
    <button class="btn ghost full" style="margin-top:4px" onclick="delPeriod()">🗑 Удалить операции: ${esc(periodLabel())}</button>`;
 }
 
