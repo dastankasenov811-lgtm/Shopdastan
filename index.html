@@ -1577,7 +1577,7 @@ function orderCopy(i){
 function setSuppPhone(n,v){const c=Object.assign({},suppCfg(n));c.phone=String(v||'').trim();put('settings/suppliers/'+skey(n),c)}
 function viewOrder(){
   const by=orderData(),names=Object.keys(by).sort((a,b)=>by[b].sum-by[a].sum);
-  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Склад</button><h2>🛒 Что заказать</h2>
+  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← ${tab==='rep'?'Отчёты':'Склад'}</button><h2>🛒 Что заказать</h2>
   <div class="card"><label>Хватить товара на, дней</label><input type="number" inputmode="numeric" value="${coverDays()}" onchange="setCover(this.value)">
   <div class="muted" style="margin-top:6px">Считается по продажам за последние 30 дней: сколько уходит в день, сколько на складе, сколько не хватит. Берётся кратно коробке, если она указана у поставщика.</div></div>
   ${names.length?names.map((n,i)=>{const o=by[n],c=n==='Без поставщика'?{}:suppCfg(n),short=c.min>0&&o.sum<c.min;
@@ -1718,7 +1718,7 @@ function saveProd(id){
 }
 
 /* ---------- отчёты ---------- */
-function viewRep(){
+function viewRepOld(){
   const list=inPeriod(),st=stats(list),pl=prevList(),ps=pl?stats(pl):null;
   const cats={};for(const t of list)if(t.type==='expense'&&!t.productId){cats[t.cat]=(cats[t.cat]||0)+t.base}
   const cl=Object.entries(cats).sort((a,b)=>b[1]-a[1]),cmax=Math.max(1,...cl.map(x=>x[1]));
@@ -1740,6 +1740,168 @@ function viewRep(){
   ${pr.length?`<div class="card"><b>Лучшие товары по прибыли</b>${pr.map(([id,p])=>`<div class="item"><div class="m"><div>${esc(S.products[id]?S.products[id].name:'товар удалён')}</div><div class="muted">продано ${p.q}</div></div><b class="ok">${money(p.r-p.c)}</b></div>`).join('')}</div>`:''}
    ${viewTurn()}
    `;
+}
+
+/* ---------- отчёты: новый вид по вкладкам (старый вид доступен кнопкой во вкладке «Ещё») ---------- */
+let rv='sum',goodsKind='all';
+const repIsOld=()=>{try{return localStorage.getItem('ds_rep_old')==='1'}catch(e){return false}};
+function setRepOld(v){try{localStorage.setItem('ds_rep_old',v?'1':'0')}catch(e){}rv='sum';sub='';render();window.scrollTo(0,0)}
+function setRv(v){rv=v;sub='';render();window.scrollTo(0,0)}
+function openSub(s){sub=s;render();window.scrollTo(0,0)}
+const n2=v=>Math.round(v*100)/100;
+const dmS=s=>{const[,m,d]=String(s||'').split('-');return d?d+'.'+m:'—'};
+const daysAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return iso(d)};
+const catName=id=>((R.categories||{})[id]||{}).name||'Без категории';
+const row=(l,v,extra)=>`<div class="item" ${extra||''}><div class="m"><div>${l}</div></div><b style="white-space:nowrap">${v}</b></div>`;
+const sec=(t,body)=>`<div class="card"><b>${t}</b>${body}</div>`;
+const empty=t=>`<div class="muted c">${t}</div>`;
+const allSales=()=>ent(R.sales).map(([,s])=>s).filter(s=>s&&s.date);
+const itCost=(it,cm)=>it.cost!=null?Number(it.cost):Number((cm[it.productId]||{}).cost||0);
+function prodStat(from,to){
+  const cm=costMap(),m={};
+  allSales().filter(s=>s.date>=from&&(!to||s.date<=to)).forEach(s=>(s.items||[]).forEach(it=>{
+    const o=m[it.productId]=m[it.productId]||{id:it.productId,name:(R.products[it.productId]||{}).name||it.name||'Товар',q:0,rev:0,prof:0,last:''};
+    const q=Number(it.qty)||0,pr=Number(it.price)||0;o.q+=q;o.rev+=pr*q;o.prof+=(pr-itCost(it,cm))*q;if(s.date>o.last)o.last=s.date;
+  }));
+  return m;
+}
+const historyDays=max=>{const s=allSales();if(!s.length)return 0;const first=s.reduce((m,x)=>x.date<m?x.date:m,iso(new Date()));return Math.min(max,dayDiff(first,iso(new Date()))+1)};
+
+function repTabs(){
+  const T=[['sum','Итоги'],['goods','Товары'],['money','Деньги'],['buy','Закупки'],['menu','Ещё']];
+  const on=T.some(t=>t[0]===rv)?rv:'menu';
+  return`<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:10px">${T.map(t=>`<button class="chip ${on===t[0]?'on':''}" style="padding:10px 0;border-radius:10px;font-size:13px" onclick="setRv('${t[0]}')">${t[1]}</button>`).join('')}</div>`;
+}
+
+function repSum(){
+  const K=core(),st=K.st,sales=salesIn(K.a,K.b),n=sales.length,fz=frozen(K.cm);
+  const toBuy=Object.values(orderData()).reduce((s,o)=>s+o.items.length,0);
+  const best=Object.values(prodStat(K.a,iso(new Date(new Date(K.b+'T00:00:00')-864e5)))).sort((x,y)=>y.prof-x.prof)[0];
+  const pl=prevList(),ps=pl?stats(pl):null,weekly=planWeekTotal(),go_=v=>`onclick="setRv('${v}')"`;
+  return filterBar()+`<div class="card" style="border-color:var(--gold)"><div class="muted">Чистыми можно взять · ${esc(periodLabel())}</div><div class="big" style="font-size:36px">${money(K.take)}</div>${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
+  <div class="grid">
+   <div class="kpi"><small>Выручка</small><b>${money(st.inc)}</b><br>${delta(st.inc,ps&&ps.inc)}</div>
+   <div class="kpi"><small>Расходы без закупок</small><b>${money(K.other)}</b></div>
+   <div class="kpi"><small>Чеков (по сканеру)</small><b>${n}</b></div>
+   <div class="kpi"><small>Средний чек</small><b>${n?money(K.D.rev/n):'—'}</b></div></div>
+  ${sec('Требует внимания',
+    row('Пора заказать',toBuy?toBuy+' тов. ›':'всё есть',go_('buy'))+
+    row('Деньги в залежавшемся товаре',money(fz.slow)+' ›',go_('buy'))+
+    row('Лучший по прибыли',best?esc(best.name)+' ›':'—',go_('goods'))+
+    (weekly>0?row('Откладывать в неделю на платежи',money(weekly)+' ›',go_('money')):''))}`;
+}
+
+const KINDS={fast:'Быстрые',run:'Продаются',mid:'Средние',slow:'Медленные'};
+function setGoodsKind(k){keep(()=>{goodsKind=k;render()})}
+function repGoods(){
+  const cfg=turnCfg(),all=turnRows(),rows=all.filter(r=>goodsKind==='all'||r.kind===goodsKind).sort((a,b)=>a.days-b.days);
+  return`<div class="chips">${[['all','Все']].concat(Object.entries(KINDS)).map(([k,v])=>`<button class="chip ${goodsKind===k?'on':''}" onclick="setGoodsKind('${k}')">${v}</button>`).join('')}</div>
+  ${rows.length?rows.map(r=>{const c=r.last,s=prodStat(c.start,c.end)[r.pid];return`<div class="card" onclick="prodCard('${r.pid}')"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(r.p.name)}</b><b class="gold" style="white-space:nowrap">${c.end?'за '+r.days:'идёт '+r.days} дн.</b></div>
+   <div class="muted">${esc(catName(r.p.catId))} · ${dmS(c.start)} → ${c.end?dmS(c.end):'ещё продаётся'}</div>
+   <div>Продано ${n2(c.sold)} из ${n2(c.arr)} шт${s?' · прибыль '+money(s.prof):''}</div></div>`}).join(''):`<div class="card">${empty(all.length?'В этой группе пусто':'Появится после накладных и продаж через сканер')}</div>`}
+  <div class="card"><div class="row"><div><label>Быстрый: до, дней</label><input type="number" inputmode="numeric" value="${cfg.fast}" onchange="keep(()=>setTurn('fast',this.value))"></div><div><label>Медленный: больше, дней</label><input type="number" inputmode="numeric" value="${cfg.slow}" onchange="keep(()=>setTurn('slow',this.value))"></div></div></div>`;
+}
+function prodCard(id){
+  const p=R.products[id];if(!p)return;
+  const cost=Number((costMap()[id]||{}).cost||0),price=Number(p.price)||0,s=prodStat(daysAgo(29))[id],hist=[];
+  ent(R.deliveries).forEach(([,d])=>(d&&d.items||[]).forEach(it=>{if(it.productId===id&&d.date)hist.push({d:d.date,c:it.price,s:d.company||''})}));
+  hist.sort((a,b)=>b.d.localeCompare(a.d));
+  modal(`<h3>${esc(p.name||'Товар')}</h3><div class="muted">${esc(catName(p.catId))}${p.barcode?' · '+esc(p.barcode):''}</div>
+  ${row('Закупочная цена',cost?money(cost):'—')}${row('Продажная цена',money(price))}${row('Наценка',cost?Math.round((price-cost)/cost*100)+'%':'—')}${row('Прибыль с 1 шт',cost?money(price-cost):'—')}
+  ${row('Остаток',n2(Number(p.qty)||0)+' шт')}${row('Продано за 30 дней',s?n2(s.q)+' шт':'0 шт')}${row('Выручка за 30 дней',money(s?s.rev:0))}${row('Прибыль за 30 дней',money(s?s.prof:0))}${row('Последняя продажа',s?dmS(s.last):'—')}${row('Последний приход',hist[0]?dmS(hist[0].d):'—')}
+  ${hist.length?'<div style="margin-top:8px"><b>История закупок</b></div>'+hist.slice(0,6).map(h=>row(dmS(h.d)+' · '+esc(h.s),h.c!=null?money(Number(h.c)):'—')).join(''):''}
+  <button class="btn ghost full" style="margin-top:10px" onclick="closeM()">Закрыть</button>`);
+}
+
+function repMoney(){
+  const K=core(),st=K.st,fz=frozen(K.cm),list=inPeriod(),cats={},m={};
+  for(const t of list){(m[t.branch]=m[t.branch]||[]).push(t);if(t.type==='expense'&&!t.productId)cats[t.cat]=(cats[t.cat]||0)+t.base}
+  return filterBar()+`<div class="card">${row('Выручка',money(st.inc))}${row('− Закупка проданного',money(K.cogs))}
+   ${row('− Аренда, зарплаты, прочее <button class="chip" style="padding:2px 12px" onclick="planAdd()">+</button>',money(K.other))}
+   ${row('= Прибыль',money(K.profit))}${row(`− Резерв <input type="number" inputmode="numeric" value="${K.rp}" onchange="setReserve(this.value)" style="width:54px;padding:4px 6px;display:inline-block"> %`,money(K.res))}
+   <div class="item"><div class="m"><b class="gold">Чистыми</b></div><span class="big">${money(K.take)}</span></div>
+   ${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
+  <button class="btn full" style="margin-bottom:12px" onclick="openSub('save')">Что отложить поставщикам →</button>
+  ${viewCal()}
+  ${viewPlans()}
+  ${sec('Касса и склад',row('Касса (доход − все расходы)',money(st.cash))+row('Закуплено на склад',money(st.stockBuy))+row('Деньги в товаре сейчас',money(fz.all))+row('Списано за период',money(woLoss(K.a,K.b))))}
+  ${viewPies()}
+  ${sec('Куда уходят деньги',Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>row(esc(k),money(v))).join(''):empty('Нет расходов'))}
+  ${sec('Отрасли',ent(S.branches).map(([id,b])=>row(esc((b.icon||'')+' '+b.name),money(stats(m[id]||[]).profit))).join('')||empty('Нет отраслей'))}`;
+}
+
+function repBuy(){
+  const by=orderData(),cm=costMap(),items=[];let sum=0;
+  Object.entries(by).forEach(([sup,o])=>{sum+=o.sum;o.items.forEach(x=>items.push(Object.assign({sup},x)))});
+  items.sort((a,b)=>a.days-b.days);
+  const slow=turnRows().filter(r=>r.kind==='slow').map(r=>({id:r.pid,name:r.p.name,v:(Number(r.p.qty)||0)*((cm[r.pid]||{}).cost||0)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  return sec('Купить в первую очередь',items.length?items.slice(0,8).map(x=>`<div class="item"><div class="m"><div>${esc(x.name)}</div><div class="muted">остаток ${n2(x.qty)} · купить ${x.need} шт · ${money(x.need*x.cost)}</div></div><b class="gold" style="white-space:nowrap">${x.qty<=0?'нет':x.days<1?'меньше дня':x.days+' дн.'}</b></div>`).join(''):empty('Пока заказывать нечего'))+
+  `<div class="card" style="border-color:var(--gold)">${row('Нужно на закупку',money(sum))}</div>
+  <button class="btn full" style="margin-bottom:12px" onclick="openSub('order')">Заказ по поставщикам и WhatsApp →</button>`+
+  sec('Долго не продаётся',`<div class="big">${money(slow.reduce((s,x)=>s+x.v,0))}</div>`+slow.slice(0,10).map(x=>row(esc(x.name),money(x.v),`onclick="prodCard('${x.id}')"`)).join(''));
+}
+
+function repMenu(){
+  const b=(t,fn)=>`<button class="btn ghost" style="padding:18px 8px" onclick="${fn}">${t}</button>`;
+  return`<div class="grid">${b('Продажи',"setRv('sales')")}${b('Убытки',"setRv('loss')")}${b('ABC / XYZ',"setRv('abc')")}${b('Прогноз',"setRv('fc')")}${b('Поставщики',"openSub('supp')")}${b('Склад',"go('stock')")}${b('Накладные',"openSub('inv')")}${b('Закрытие смены',"openSub('shift')")}${b('AI-помощник',"go('ai')")}${b('Старый вид отчётов','setRepOld(true)')}</div>`;
+}
+
+function repSales(){
+  const[a,b]=range(period),cm=costMap(),sales=salesIn(a,b),D=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  const wr=D.map(()=>0),wp=D.map(()=>0),hours={},cats={};let rev=0;
+  sales.forEach(s=>{const w=(new Date(s.date+'T00:00:00').getDay()+6)%7;(s.items||[]).forEach(it=>{
+    const q=Number(it.qty)||0,pr=Number(it.price)||0,v=pr*q;rev+=v;wr[w]+=v;wp[w]+=(pr-itCost(it,cm))*q;
+    const c=catName((R.products[it.productId]||{}).catId);cats[c]=(cats[c]||0)+v;
+    if(s.ts){const h=new Date(s.ts).getHours();hours[h]=(hours[h]||0)+v}})});
+  const mx=Math.max(1,...wr),hs=Object.entries(hours).sort((x,y)=>y[1]-x[1]),hl=h=>h+':00–'+(Number(h)+1)+':00';
+  const used=D.map((d,i)=>i).filter(i=>wr[i]>0).sort((x,y)=>wp[y]-wp[x]);
+  return filterBar()+(sales.length?`<div class="card"><div class="muted">Продано через сканер</div><div class="big">${money(rev)}</div></div>`+
+  sec('По дням недели',D.map((d,i)=>`<div class="item"><div style="width:28px">${d}</div><div class="m"><div class="bar"><i style="width:${wr[i]/mx*100}%"></i></div></div><b style="width:100px;text-align:right">${money(wr[i])}</b></div>`).join(''))+
+  sec('Когда покупают',(hs.length?row('Больше всего',hl(hs[0][0]))+row('Меньше всего',hl(hs[hs.length-1][0])):'')+(used.length>1?row('Самый прибыльный день',D[used[0]])+row('Самый слабый день',D[used[used.length-1]]):''))+
+  sec('По категориям',Object.entries(cats).sort((x,y)=>y[1]-x[1]).map(([c,v])=>row(esc(c),money(v)+' · '+Math.round(v/(rev||1)*100)+'%')).join('')):`<div class="card">${empty('За этот период нет продаж через сканер')}</div>`);
+}
+
+function repLoss(){
+  const K=core(),cm=K.cm,below=[],low=[];
+  ent(R.products).forEach(([id,p])=>{const c=Number((cm[id]||{}).cost||0),pr=Number(p.price)||0;if(!(c>0&&pr>0))return;
+    if(pr<c)below.push({id,name:p.name,v:'−'+money(c-pr)+' на шт'});else if((pr-c)/c<0.1)low.push({id,name:p.name,v:Math.round((pr-c)/c*100)+'%'})});
+  const pl=prevList(),prevOther=pl?pl.filter(t=>t.type==='expense'&&!t.productId&&t.cat!=='Закупка товара').reduce((s,t)=>s+t.base,0):0;
+  const list=a=>a.length?a.map(x=>row(esc(x.name),x.v,`onclick="prodCard('${x.id}')"`)).join(''):empty('Не найдено');
+  return filterBar()+sec('Продаётся ниже закупа',list(below))+sec('Наценка меньше 10%',list(low))+
+  sec('За период',row('Списания (брак, срок)',money(woLoss(K.a,K.b)))+row('Расходы без закупок',money(K.other))+(prevOther>0?row('Изменение расходов к прошлому периоду',(K.other>=prevOther?'+':'−')+Math.abs(Math.round((K.other-prevOther)/prevOther*100))+'%'):''));
+}
+
+function repAbc(){
+  const days=historyDays(91),weeks=Math.floor(days/7),from=daysAgo(Math.max(0,days-1)),st=Object.values(prodStat(from)).filter(o=>o.rev>0).sort((a,b)=>b.rev-a.rev);
+  if(!st.length)return`<div class="card">${empty('Нет продаж через сканер')}</div>`;
+  const tot=st.reduce((s,o)=>s+o.rev,0),byW={};
+  allSales().forEach(s=>{const w=Math.floor(dayDiff(s.date,iso(new Date()))/7);if(w>=weeks)return;(s.items||[]).forEach(it=>{const a=byW[it.productId]=byW[it.productId]||Array(weeks).fill(0);a[w]+=Number(it.qty)||0})});
+  let acc=0;const G={};
+  st.forEach(o=>{const abc=acc/tot<0.8?'A':acc/tot<0.95?'B':'C';acc+=o.rev;let xyz='';
+    if(weeks>=4){const a=byW[o.id]||Array(weeks).fill(0),mean=a.reduce((s,v)=>s+v,0)/weeks,cv=mean?Math.sqrt(a.reduce((s,v)=>s+(v-mean)**2,0)/weeks)/mean:9;xyz=cv<=0.5?'X':cv<=1?'Y':'Z'}
+    (G[abc+xyz]=G[abc+xyz]||[]).push(o)});
+  const hint=k=>k==='AX'?'всегда держать':k[1]==='Z'?(k[0]==='C'?'пересмотреть или убрать':'закупать осторожно'):k[0]==='A'?'главные товары':k[0]==='B'?'средний вклад':'небольшой вклад';
+  return`<div class="muted" style="margin-bottom:10px">A, B, C: вклад в выручку. X, Y, Z: ровность спроса по неделям. Данные за ${days} дн.${weeks<4?' Для XYZ нужно минимум 4 недели продаж.':''}</div>`+
+  Object.keys(G).sort().map(k=>sec(`${k} · ${hint(k)} · ${G[k].length}`,G[k].slice(0,10).map(o=>row(esc(o.name),money(o.rev),`onclick="prodCard('${o.id}')"`)).join('')+(G[k].length>10?`<div class="muted">и ещё ${G[k].length-10}</div>`:''))).join('');
+}
+
+function repForecast(){
+  const days=historyDays(30);
+  if(days<7)return`<div class="card">${empty('Для прогноза нужна хотя бы неделя продаж через сканер. Сейчас дней: '+days)}</div>`;
+  const st=Object.values(prodStat(daysAgo(days-1))),rev=st.reduce((s,o)=>s+o.rev,0)/days,prof=st.reduce((s,o)=>s+o.prof,0)/days;
+  return`<div class="muted" style="margin-bottom:10px">Оценка по средним продажам за ${days} дн. Сезон и праздники не учитываются, это не гарантия.</div>`+
+  sec('Выручка · прибыль с товара',[7,14,30].map(d=>row(d+' дней',money(rev*d)+' · '+money(prof*d))).join(''))+
+  sec('Спрос на 7 дней',st.sort((a,b)=>b.q-a.q).slice(0,12).map(o=>{const have=Number((R.products[o.id]||{}).qty)||0,need=Math.ceil(o.q/days*7);return row(esc(o.name),need+' шт'+(have<need?' · мало':''),`onclick="prodCard('${o.id}')"`)}).join(''));
+}
+
+function viewRep(){
+  if(sub==='order')return viewOrder();
+  if(repIsOld())return(sub?'':`<button class="btn full" style="margin-bottom:10px" onclick="setRepOld(false)">Вернуть новый вид отчётов</button>`)+viewRepOld();
+  if(sub==='save')return viewSavePage();
+  if(sub==='supp')return viewSuppPage();
+  const V={sum:repSum,goods:repGoods,money:repMoney,buy:repBuy,menu:repMenu,sales:repSales,loss:repLoss,abc:repAbc,fc:repForecast};
+  const titles={sales:'Продажи',loss:'Где теряются деньги',abc:'ABC / XYZ',fc:'Прогноз'};
+  return`<h2>${titles[rv]||'Отчёты'}</h2>${repTabs()}${(V[rv]||repSum)()}`;
 }
 
 /* ---------- ИИ ---------- */
