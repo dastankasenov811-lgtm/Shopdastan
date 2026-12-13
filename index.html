@@ -351,6 +351,7 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 .inv-rt{font-size:14px;font-weight:900}
 .inv-rs{font-size:13px;font-weight:700;color:#777;margin:2px 0 8px}
 .inv-ok{font-size:12px;font-weight:900;color:#1a6e3c}
+.inv-up{font-size:12px;font-weight:800;border-radius:10px;padding:6px 9px;margin:4px 0}.inv-up.up{background:rgba(255,107,107,.14);color:#ff8f8f}.inv-up.dn{background:rgba(76,195,138,.14);color:#7ad9a0}
 .inv-new label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;margin-bottom:6px}
 .inv-new input[type=checkbox]{width:20px;height:20px;accent-color:#e8c547}
 .inv-fin{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:800;margin:10px 0 4px}
@@ -1177,7 +1178,7 @@ function viewInv(){
   l.forEach(d=>{const[y,m]=d.date.split('-'),key=(MO[+m-1]||'').toUpperCase()+' '+y;
     if(key!==last){html+=`<div class="muted sec">${key}</div>`;last=key}
     html+=`<div class="item" onclick="invOpen('${d.id}')"><div class="m"><div><b>${esc(d.company||'—')}</b></div><div class="muted">${dmy(d.date)}${d.items?' · '+d.items.length+' поз.':''}${d.docNo?' · №'+esc(d.docNo):''}</div></div><b class="gold">${money(d.amount||0)}</b></div>`});
-  return`<div class="row" style="align-items:center;margin-bottom:8px"><button class="btn ghost sm" style="flex:0 0 auto" onclick="sub='';render()">← Склад</button><h2 style="margin:0 8px">📄 Накладные</h2></div>
+  return`<div class="row" style="align-items:center;margin-bottom:8px"><button class="btn ghost sm" style="flex:0 0 auto" onclick="sub='';render()">← Отчёты</button><h2 style="margin:0 8px">📄 Накладные</h2></div>
   <input id="inv_q" placeholder="🔍 Поиск по поставщику или товару" value="${esc(invQ)}" oninput="invSearch(this.value)">
   <div class="card">${l.length?html:'<div class="muted c">Накладных пока нет. Сфотографируйте накладную в ИИ-чате, и она сохранится здесь.</div>'}</div>`;
 }
@@ -1356,6 +1357,7 @@ function viewTop(){
    <tr><td>Закуплено на склад</td><td>${money(st.stockBuy)}</td></tr>
    <tr><td>Заморожено в товаре сейчас</td><td>${money(fz.all)}</td></tr>
    <tr><td>из них долго не продаётся</td><td class="bad">${money(fz.slow)}</td></tr>
+   <tr><td>Списано (брак, срок) за период</td><td class="bad">${money(woLoss(K.a,K.b))}</td></tr>
   </table><div class="muted" style="margin-top:6px">Чем дольше товар лежит, тем больше денег в нём заморожено и тем меньше можно забрать и закупить.</div></div>`;
 }
 function backBar(t){return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Отчёты</button><h2>${t}</h2>${filterBar()}`}
@@ -1578,6 +1580,103 @@ function viewOrder(){
     <label style="margin-top:8px">Телефон поставщика (для WhatsApp)</label><input type="tel" value="${esc(c.phone||'')}" placeholder="77001234567" onchange="setSuppPhone(${JSON.stringify(n).replace(/"/g,'&quot;')},this.value)">`}</div>`}).join(''):'<div class="card muted c">Пока ничего заказывать не нужно или нет продаж через сканер за последние 30 дней.</div>'}`;
 }
 
+/* ---------- инвентаризация, списание, закрытие смены ---------- */
+const hasBc=(p,c)=>p.barcode===c||Object.values(p.barcodes||{}).includes(c);
+let cntQ='',cntVals={};
+function cntRows(){
+  const q=cntQ.trim().toLowerCase();
+  let r=ent(R.products).filter(([id,p])=>!q||(p.name||'').toLowerCase().includes(q)||hasBc(p,cntQ.trim())).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru'));
+  return r.length?r.map(([id,p])=>`<div class="item" id="cr_${id}"><div class="m"><div>${esc(p.name||'Товар')}</div><div class="muted">${esc([p.weight,p.info].filter(Boolean).join(' · '))}${p.weight||p.info?' · ':''}в базе: <b>${Number(p.qty)||0}</b> шт</div></div><input id="cq_${id}" type="number" inputmode="decimal" style="width:84px" placeholder="факт" value="${cntVals[id]??''}" oninput="cntSet('${id}',this.value)"></div>`).join(''):'<div class="muted c">Ничего не найдено</div>';
+}
+function cntSum(){
+  const ch=Object.entries(cntVals).filter(([id,v])=>v!==''&&R.products[id]&&parseFloat(v)!==(Number(R.products[id].qty)||0));
+  const el=$('#cnt_sum');if(el)el.textContent=ch.length?`Изменится остаток у ${ch.length} товаров`:'Введите фактическое количество';
+  return ch;
+}
+function cntSet(id,v){cntVals[id]=v;cntSum()}
+function cntFilter(v){cntQ=v;$('#cnt_list').innerHTML=cntRows()}
+function cntScan(v){
+  v=String(v||'').trim();if(!v)return;
+  let f=ent(R.products).find(([,p])=>hasBc(p,v));
+  if(!f){const q=v.toLowerCase();f=ent(R.products).find(([,p])=>(p.name||'').toLowerCase().includes(q))}
+  $('#cnt_q').value='';cntQ='';$('#cnt_list').innerHTML=cntRows();
+  if(!f){toast('Товар не найден');return}
+  const el=$('#cq_'+f[0]);if(el){el.scrollIntoView({block:'center'});el.focus();el.select&&el.select()}
+}
+function viewCount(){
+  cntSum();
+  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Склад</button><h2>📋 Инвентаризация</h2>
+  <div class="muted" style="margin-bottom:8px">Пикните товар сканером или найдите по названию, впишите сколько реально лежит. Остаток исправится после «Применить».</div>
+  <input id="cnt_q" placeholder="📟 Штрихкод или название" value="${esc(cntQ)}" oninput="cntFilter(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();cntScan(this.value)}">
+  <div class="card" id="cnt_list" style="margin-top:8px">${cntRows()}</div>
+  <div class="muted c" id="cnt_sum" style="margin:6px 0"></div>
+  <button class="btn full" onclick="cntApply()">✓ Применить</button>`;
+}
+function cntApply(){
+  const ch=cntSum();if(!ch.length){toast('Нечего менять');return}
+  const items=ch.map(([id,v])=>({productId:id,name:R.products[id].name||'',from:Number(R.products[id].qty)||0,to:parseFloat(v)}));
+  const diff=items.reduce((s,x)=>s+(x.to-x.from),0);
+  if(!confirm(`Исправить остаток у ${items.length} товаров?\nРазница в штуках: ${diff>0?'+':''}${Math.round(diff*100)/100}`))return;
+  items.forEach(x=>rput('products/'+x.productId+'/qty',x.to));
+  put('stocklog/'+uid(),{date:iso(new Date()),ts:Date.now(),type:'inventory',items});
+  cntVals={};toast('Остатки обновлены');render();
+}
+const WO_REASONS=['Брак','Срок годности','Потеря','Другое'];
+let woQ='',woSel='',woReason='Брак';
+function woSearch(v){
+  woQ=v;const q=v.trim().toLowerCase(),el=$('#wo_res');if(!el)return;
+  const r=q?ent(R.products).filter(([,p])=>(p.name||'').toLowerCase().includes(q)).slice(0,6):[];
+  el.innerHTML=r.map(([id,p])=>`<div class="item" onclick="woPick('${id}')"><div class="m">${esc(p.name)}</div><span class="muted">остаток ${Number(p.qty)||0}</span></div>`).join('');
+}
+function woPick(id){woSel=id;woQ='';keep(()=>render())}
+function woSave(){
+  const p=R.products[woSel],q=parseFloat($('#wo_q').value)||0;
+  if(!p||q<=0){toast('Выберите товар и количество');return}
+  const cost=(costMap()[woSel]||{}).cost||0,cur=Number(p.qty)||0;
+  rput('products/'+woSel+'/qty',Math.round((cur-q)*1000)/1000);
+  put('writeoffs/'+uid(),{date:iso(new Date()),ts:Date.now(),productId:woSel,name:p.name||'',qty:q,cost,loss:Math.round(cost*q),reason:woReason});
+  toast('Списано: '+q+' шт');woSel='';render();
+}
+function woDel(id){const w=S.writeoffs[id];if(!w||!confirm('Отменить списание и вернуть '+w.qty+' шт на склад?'))return;
+  const p=R.products[w.productId];if(p)rput('products/'+w.productId+'/qty',(Number(p.qty)||0)+w.qty);put('writeoffs/'+id,null);}
+function woLoss(a,b){return ent(S.writeoffs).filter(([,w])=>w.date>=a&&w.date<b).reduce((s,[,w])=>s+(w.loss||0),0)}
+function viewWO(){
+  const p=R.products[woSel],t0=new Date();t0.setDate(t0.getDate()-30);const from=iso(t0);
+  const L=ent(S.writeoffs).filter(([,w])=>w.date>=from).sort((a,b)=>b[1].ts-a[1].ts),byR={};
+  L.forEach(([,w])=>byR[w.reason]=(byR[w.reason]||0)+(w.loss||0));
+  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Склад</button><h2>🗑 Списание</h2>
+  <div class="card">${p?`<div class="n"><b>${esc(p.name)}</b><button class="chip" onclick="woSel='';render()">✕</button></div><div class="muted">остаток ${Number(p.qty)||0} шт</div>
+   <label>Сколько списать, шт</label><input id="wo_q" type="number" inputmode="decimal" placeholder="1">
+   <label>Причина</label><div class="chips">${WO_REASONS.map(r=>`<button class="chip ${woReason===r?'on':''}" onclick="woReason='${r}';keep(()=>render())">${r}</button>`).join('')}</div>
+   <button class="btn full" style="margin-top:10px" onclick="woSave()">Списать</button>`
+  :`<input placeholder="🔍 Найти товар" value="${esc(woQ)}" oninput="woSearch(this.value)"><div id="wo_res"></div>`}</div>
+  <div class="card"><b>Потери за 30 дней: ${money(Object.values(byR).reduce((s,v)=>s+v,0))}</b>
+  ${Object.entries(byR).map(([r,v])=>`<div class="item"><div class="m">${esc(r)}</div><b class="bad">${money(v)}</b></div>`).join('')}</div>
+  ${L.length?`<div class="card"><b>Последние списания</b>${L.slice(0,30).map(([id,w])=>`<div class="item"><div class="m"><div>${esc(w.name)} · ${w.qty} шт</div><div class="muted">${dm2(w.date)} · ${esc(w.reason)} · ${money(w.loss||0)}</div></div><button class="chip" onclick="woDel('${id}')">↩</button></div>`).join('')}</div>`:''}`;
+}
+let shDay='';
+function shiftExpected(d){return allTx().filter(t=>t.date===d&&t.type==='income'&&t.cat==='Продажа товара').reduce((s,t)=>s+t.base,0)}
+function shSetDay(v){shDay=v;keep(()=>render())}
+function shSave(){
+  const d=shDay||iso(new Date()),exp=shiftExpected(d),act=parseFloat($('#sh_act').value);
+  if(isNaN(act)){toast('Введите сумму в кассе');return}
+  put('shifts/'+d,{date:d,expected:exp,actual:act,diff:act-exp,note:$('#sh_note').value.trim(),ts:Date.now()});toast('Смена закрыта');
+}
+function viewShift(){
+  const d=shDay||iso(new Date()),exp=shiftExpected(d),ex=(S.shifts||{})[d],hist=ent(S.shifts).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,15);
+  return`<button class="btn ghost" style="width:auto;padding:8px 14px;margin-bottom:10px" onclick="keep(()=>{sub='';render()})">← Отчёты</button><h2>🧾 Закрытие смены</h2>
+  <div class="card"><label>День</label><input type="date" value="${d}" onchange="shSetDay(this.value)">
+  <table style="margin-top:8px"><tr><td>Должно быть в кассе (продажи)</td><td><b>${money(exp)}</b></td></tr>${ex?`<tr><td>Насчитали</td><td>${money(ex.actual)}</td></tr><tr><td>Разница</td><td class="${ex.diff===0?'ok':'bad'}"><b>${ex.diff>0?'+':''}${money(ex.diff)}</b></td></tr>`:''}</table>
+  <label>Сколько реально в кассе, ₸</label><input id="sh_act" type="number" inputmode="numeric" value="${ex?ex.actual:''}">
+  <label>Заметка</label><input id="sh_note" value="${esc(ex?ex.note||'':'')}" placeholder="Необязательно">
+  <button class="btn full" style="margin-top:10px" onclick="shSave()">✓ Закрыть смену</button>
+  <div class="muted" style="margin-top:6px">Минус в разнице — в кассе меньше, чем продано. Плюс — больше.</div></div>
+  ${hist.length?`<div class="card"><b>История смен</b>${hist.map(([k,s])=>`<div class="item"><div class="m"><div>${dm2(k)}</div><div class="muted">должно ${money(s.expected)} · насчитали ${money(s.actual)}</div></div><b class="${s.diff===0?'ok':'bad'}">${s.diff>0?'+':''}${money(s.diff)}</b></div>`).join('')}</div>`:''}`;
+}
+function viewRepLinks(){
+  return`<div class="card"><div class="row"><button class="btn ghost sm" onclick="keep(()=>{sub='inv';render()})">📄 Накладные · ${invList().length}</button><button class="btn ghost sm" onclick="keep(()=>{sub='shift';render()})">🧾 Закрытие смены</button></div></div>`;
+}
+
 /* ---------- склад ---------- */
 let stockSort='asc';
 function toggleStock(){stockSort=stockSort==='asc'?'desc':'asc';keep(()=>render())}
@@ -1588,12 +1687,10 @@ function viewStock(){
   rows.sort((a,b)=>stockSort==='asc'?a.qty-b.qty:b.qty-a.qty);
   const val=rows.reduce((s,r)=>s+Math.max(r.qty,0)*r.cost,0),pot=rows.reduce((s,r)=>s+Math.max(r.qty,0)*r.price,0);
   return`<h2>Склад</h2>
-  <select onchange="setB(this.value)"><option value="all">Все отрасли</option>${ent(S.branches).map(([id,b])=>`<option value="${id}" ${branchF===id?'selected':''}>${esc(b.icon||'')} ${esc(b.name)}</option>`).join('')}</select>
-  <div class="grid"><div class="kpi"><small>Стоимость остатков</small><b>${money(val)}</b></div><div class="kpi"><small>Если продать всё</small><b>${money(pot)}</b></div></div>
-  <button class="btn ghost full" style="margin-bottom:8px" onclick="toggleStock()">${stockSort==='asc'?'↑ Сначала меньше всего (нажмите — больше всего)':'↓ Сначала больше всего (нажмите — меньше всего)'}</button>
+  <div class="row" style="margin-bottom:8px"><button class="btn ghost sm" style="flex:0 0 64px;font-size:20px" onclick="toggleStock()">↑↓</button><button class="btn sm" onclick="keep(()=>{sub='order';render()})">🛒 Что заказать</button></div>
+  <div class="row" style="margin-bottom:8px"><button class="btn ghost sm" onclick="keep(()=>{sub='count';render()})">📋 Инвентаризация</button><button class="btn ghost sm" onclick="keep(()=>{sub='wo';render()})">🗑 Списание</button></div>
   <div class="card">${rows.length?rows.map(r=>`<div class="item" ${r.legacy?`onclick="prodForm('${r.id}')"`:''}><div class="m"><div>${esc(r.name)}</div><div class="muted">${[r.cat,r.sub].filter(Boolean).map(esc).join(' · ')}${r.cat||r.sub?' · ':''}${r.cost?'закуп. '+money(r.cost)+' · ':''}цена ${money(r.price)}</div></div><b class="${r.qty<=0?'bad':''}" style="white-space:nowrap">${Math.round(r.qty*100)/100} шт</b></div>`).join(''):'<div class="muted c">Товаров пока нет</div>'}</div>
-  <button class="btn full" style="margin-bottom:8px" onclick="keep(()=>{sub='order';render()})">🛒 Что заказать</button>
-  <button class="btn ghost full" style="margin-top:8px" onclick="sub='inv';render()">📄 Накладные · ${invList().length}</button>`;
+  <div class="grid" style="margin-top:8px"><div class="kpi"><small>Стоимость остатков</small><b>${money(val)}</b></div><div class="kpi"><small>Если продать всё</small><b>${money(pot)}</b></div></div>`;
 }
 function prodForm(id){
   if(!ent(S.branches).length){toast('Сначала добавьте отрасль');tab='more';render();return}
@@ -1627,12 +1724,13 @@ function viewRep(){
   ${viewPies()}
   ${viewSaveBtn()}
   ${viewSuppMini()}
+  ${viewRepLinks()}
   ${viewCal()}
   <div class="card"><b>Отрасли: сравнение</b><table><tr><th></th><th>Доход</th><th>Расход</th><th>Прибыль</th></tr>${ent(S.branches).map(([id,b])=>{const s=stats(m[id]||[]);return`<tr><td>${esc(b.icon||'')} ${esc(b.name)}</td><td>${money(s.inc)}</td><td>${money(s.exp)}</td><td><b>${money(s.profit)}</b></td></tr>`}).join('')}</table></div>
   <div class="card"><b>Куда уходят деньги</b>${cl.length?cl.map(([k,v])=>`<div style="margin-top:8px"><div class="row"><span>${esc(k)}</span><span style="text-align:right">${money(v)}</span></div><div class="bar"><i style="width:${v/cmax*100}%;background:var(--bad)"></i></div></div>`).join(''):'<div class="muted">Нет расходов</div>'}</div>
   ${pr.length?`<div class="card"><b>Лучшие товары по прибыли</b>${pr.map(([id,p])=>`<div class="item"><div class="m"><div>${esc(S.products[id]?S.products[id].name:'товар удалён')}</div><div class="muted">продано ${p.q}</div></div><b class="ok">${money(p.r-p.c)}</b></div>`).join('')}</div>`:''}
    ${viewTurn()}
-   <button class="btn ghost full" style="margin-top:4px" onclick="delPeriod()">🗑 Удалить операции: ${esc(periodLabel())}</button>`;
+   `;
 }
 
 /* ---------- ИИ ---------- */
@@ -1935,7 +2033,8 @@ function render(){
   applyTheme();
   const vt=visTabs();if(!vt.some(t=>t[0]===tab))tab=vt[0][0];
   const focus=document.activeElement&&document.activeElement.id;
-  $('#app').innerHTML=(tab==='stock'&&sub==='inv')?viewInv():(tab==='stock'&&sub==='order')?viewOrder():VIEWS[tab]();
+  const SUBTAB={inv:'rep',shift:'rep',order:'stock',count:'stock',wo:'stock'},SUBV={inv:viewInv,shift:viewShift,order:viewOrder,count:viewCount,wo:viewWO};
+  $('#app').innerHTML=(sub&&SUBTAB[sub]===tab)?SUBV[sub]():VIEWS[tab]();
   $('#nav').innerHTML=vt.map(x=>`<button class="${tab===x[0]?'on':''}" onclick="go('${x[0]}')"><span>${esc(x[1])}</span>${esc(x[2])}</button>`).join('');
   if(focus==='aiin'&&$('#aiin'))$('#aiin').focus();
 }
@@ -3405,6 +3504,12 @@ function invFileB64(f){
     r.readAsDataURL(f);
   });
 }
+function invPrevCost(id,p){
+  if(p&&p.cost!=null)return Number(p.cost);
+  let best=null;
+  Object.values(window._deliveries||{}).forEach(d=>{if(!d||!d.date||!Array.isArray(d.items))return;d.items.forEach(it=>{if(it&&it.productId===id&&it.price!=null&&(!best||d.date>=best.d))best={d:d.date,c:Number(it.price)};});});
+  return best?best.c:null;
+}
 function invCategoryLines(){return Object.entries(window._categories||{}).map(([id,c])=>id+' | '+(c.parentId&&window._categories[c.parentId]?window._categories[c.parentId].name+' > ':'')+c.name).join('\n')||'(категорий пока нет)';}
 function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+(p.weight?' | '+p.weight:'')).join('\n');}
 async function invAnalyze(b64s){
@@ -3622,6 +3727,7 @@ function invCard(g,gi){
     }
     if(p){
       h+='<button class="ic-mini" style="margin-bottom:6px" onclick="invMatch('+i0+',\'\')">✕ Это другой товар</button>';
+      {const pc=invPrevCost(lead.matchId,p);if(pc>0&&lead.price>0&&Math.abs(lead.price-pc)/pc>=0.01){const pr=Math.round((lead.price-pc)/pc*1000)/10;h+='<div class="inv-up '+(pr>0?'up':'dn')+'">'+(pr>0?'⚠ Закупка выросла':'↓ Закупка подешевела')+': было '+fmt(pc)+' → стало '+fmt(lead.price)+' ₸ ('+(pr>0?'+':'')+pr+'%)'+(pr>0&&p.price?' · проверьте цену продажи '+fmt(p.price)+' ₸':'')+'</div>';}}
       h+='<div class="inv-ok">✓ Есть в каталоге'+(lead.matchedBy==='barcode'?' (по штрихкоду)':lead.matchedBy==='name'?' (по названию)':'')+(p.price?' · сейчас '+fmt(p.price)+' ₸':'')+' · остаток '+fmt(p.qty||0)+'</div>';
       if(invBarcodeUsable(lead)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(lead.barcode)))
         h+='<label class="inv-chk"><input type="checkbox" '+(lead.bindBarcode?'checked':'')+' onchange="invData.items['+i0+'].bindBarcode=this.checked"> Привязать штрихкод к этому товару</label>';
