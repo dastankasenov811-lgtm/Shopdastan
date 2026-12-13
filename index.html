@@ -1163,7 +1163,10 @@ function saveTx(id){
   if(pid&&qty>0&&S.products[pid]){t.productId=pid;t.qty=qty;if(type==='income')t.cogs=qty*(S.products[pid].cost||0)}
   adjStock(old,t);put('tx/'+(id||uid()),t);closeM();
 }
-function delTx(id){if(!confirm('Удалить операцию?'))return;adjStock(S.tx[id],null);put('tx/'+id,null);closeM()}
+function toTrash(id){const t=S.tx&&S.tx[id];if(!t)return;put('trash/'+id,Object.assign({},t,{deletedAt:Date.now()}));put('tx/'+id,null)}
+function delTx(id){if(!confirm('Удалить операцию? Она попадёт в «Корзину» (Ещё).'))return;adjStock(S.tx[id],null);toTrash(id);closeM()}
+function restoreTx(id){const t=S.trash&&S.trash[id];if(!t)return;const o=Object.assign({},t);delete o.deletedAt;put('tx/'+id,o);put('trash/'+id,null);adjStock(null,o);toast('Возвращено')}
+function trashAll(){if(!confirm('Очистить корзину навсегда?'))return;put('trash',null)}
 
 
 /* ---------- накладные (хранятся вместе со строками, их можно править) ---------- */
@@ -1441,17 +1444,22 @@ function viewCal(){
   <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="keep(()=>calGo(-1))">◀</button><b style="text-align:center;flex:1">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="keep(()=>calGo(1))">▶</button></div>
   <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>${day||'<div class="muted" style="margin-top:6px">Нажмите на число — увидите доход и расход за этот день.</div>'}</div>`;
 }
-function delDay(){
-  const s=dayStat(calDay);if(!s.l.length)return;
-  if(!confirm(`Удалить ${s.l.length} операций за ${dm2(calDay)}?\nДоход ${money(s.inc)}, расход ${money(s.exp)}.\nЭто нельзя отменить.`))return;
-  s.l.forEach(t=>put('tx/'+t.id,null));toast('Удалено: '+s.l.length);
+function delDay(br){
+  const all=dayStat(calDay).l;if(!all.length)return;
+  const ids=[...new Set(all.map(t=>t.branch||''))];
+  if(br===undefined&&ids.length>1){
+    modal(`<h3>Что удалить за ${dm2(calDay)}?</h3>`+ids.map(b=>{const n=all.filter(t=>(t.branch||'')===b).length;return`<button class="btn ghost full" style="margin-top:8px" onclick="closeM();delDay('${b}')">${b?esc(bname(b)):'Без отрасли'}: ${n} опер.</button>`}).join('')+`<button class="btn red full" style="margin-top:8px" onclick="closeM();delDay('*')">Все отрасли: ${all.length} опер.</button><div class="muted" style="margin-top:8px">Удалённое попадает в «Корзину» (Ещё), оттуда можно вернуть.</div>`);return}
+  if(br===undefined)br=ids[0];
+  const l=br==='*'?all:all.filter(t=>(t.branch||'')===br),s2=stats(l),nm=br==='*'?'все отрасли':(br?bname(br):'без отрасли');
+  if(!confirm(`Удалить ${l.length} операций за ${dm2(calDay)} (${nm})?\nДоход ${money(s2.inc)}, расход ${money(s2.exp)}.\nМожно вернуть из «Корзины» (Ещё).`))return;
+  l.forEach(t=>toTrash(t.id));toast('Удалено: '+l.length);
 }
 function delPeriod(){
   const[a,b]=range(period),list=listFor(a,b),br=branchF==='all'?'все отрасли':bname(branchF);
   if(!list.length){toast('За этот период операций нет');return}
   const sum=list.reduce((s,t)=>s+(t.type==='income'?t.base:-t.base),0);
   if(!confirm(`Удалить ${list.length} операций за «${periodLabel()}» (${br})?\nИтог по ним: ${money(sum)}.\nЭто нельзя отменить.`))return;
-  list.forEach(t=>put('tx/'+t.id,null));
+  list.forEach(t=>toTrash(t.id));
   const sl=branchF==='all'?salesIn(a,b):[];
   if(sl.length&&confirm(`Удалить ещё ${sl.length} записей продаж за этот период (они нужны для отчёта «Проходимость»)?`))sl.forEach(s=>rput('sales/'+s.id,null));
   toast('Удалено: '+list.length);
@@ -1976,6 +1984,8 @@ function viewMore(){
    ${ent(S.branches).map(([id,b])=>`<div class="item" onclick="branchForm('${id}')"><div class="ic">${esc(b.icon||'🏪')}</div><div class="m">${esc(b.name)}</div><span class="muted">изменить</span></div>`).join('')||'<div class="muted">Пока нет</div>'}</div>
   <div class="card"><div class="row" style="align-items:center"><b>Обязательные платежи и долги</b><button class="btn sm" style="flex:0 0 auto" onclick="debtAdd()">+ Добавить</button></div>
    ${ent(S.debts).map(([id,d])=>{const rest=d.amount-(d.paid||0);return`<div class="item"><div class="m" onclick="debtForm('${id}')"><div>${d.dir==='in'?'⬅️ Мне должен':'➡️ Я должен'} ${esc(d.who)}</div><div class="muted">${d.due?'до '+d.due+' · ':''}всего ${money(d.amount)}${d.note?' · '+esc(d.note):''}</div></div><div style="text-align:right"><b class="${rest>0?(d.dir==='in'?'ok':'bad'):'muted'}">${rest>0?money(rest):'закрыт'}</b>${rest>0?`<br><button class="btn ghost sm" onclick="payForm('${id}')">Оплата</button>`:''}</div></div>`}).join('')||'<div class="muted">Долгов нет</div>'}</div>
+  <div class="card"><div class="row" style="align-items:center"><b>🗑 Корзина</b>${ent(S.trash).length?'<button class="btn ghost sm" style="flex:0 0 auto" onclick="trashAll()">Очистить</button>':''}</div>
+   ${ent(S.trash).sort((a,b)=>(b[1].deletedAt||0)-(a[1].deletedAt||0)).slice(0,60).map(([id,t])=>`<div class="item"><div class="m"><div>${esc(t.cat||'')} · ${dm2(t.date)}</div><div class="muted">${t.branch&&S.branches[t.branch]?esc(S.branches[t.branch].name)+' · ':''}${esc(String(t.note||'').split('\n')[0])}</div></div><b class="${t.type==='income'?'ok':'bad'}">${money(t.base)}</b><button class="chip" onclick="restoreTx('${id}')">↩️</button></div>`).join('')||'<div class="muted">Пусто. Удалённые операции хранятся здесь, их можно вернуть.</div>'}</div>
   <div class="card"><b>Вид сайта</b><p class="muted">Вкладки, блоки на главной, цвета и категории меняются через ИИ-помощника на вкладке ✨. Каждое изменение можно отменить.</p>${(S.settings||{}).uiPrevJson!=null?'<button class="btn ghost full" onclick="undoUI()">↩️ Отменить последнее изменение вида</button>':''}<button class="btn red full" style="margin-top:8px" onclick="if(confirm('Вернуть стандартный вид?'))resetUI()">Сбросить вид сайта</button></div>
   <div class="card"><b>Настройки</b>
    <label>Валюта по умолчанию</label><select onchange="put('settings/cur',this.value)">${opt(Object.keys(SYM),c.cur)}</select>
