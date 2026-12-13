@@ -2107,10 +2107,17 @@ function saleScanned(code){
   if(!h){saleBeep(false);saleStatus('Товар не найден: '+code,'err');showToast('Товар не найден: '+code);return;}
   saleBeep(true);saleAdd(h.id,h.p,1);saleStatus('+1 · '+(h.p.name||''),'ok');
 }
+let _slT=0;
+function slFlush(){clearTimeout(_slT);const el=document.getElementById('sl-scan');if(!el)return;const v=el.value;el.value='';if(v.trim())saleScanned(v)}
 document.addEventListener('keydown',function(e){
-  if(e.target&&e.target.id==='sl-scan'&&e.key==='Enter'){
-    e.preventDefault();const v=e.target.value;e.target.value='';saleScanned(v);
-  }
+  const ov=document.getElementById('sale-overlay');if(!ov||!ov.classList.contains('open'))return;
+  const t=e.target,sc=document.getElementById('sl-scan');
+  if(t&&t.id==='sl-scan'&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();slFlush();return}
+  // сканер печатает, а фокус не в поле сканера: перехватываем
+  if(sc&&t!==sc&&!(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))&&e.key.length===1)sc.focus();
+});
+document.addEventListener('input',function(e){
+  if(e.target&&e.target.id==='sl-scan'){clearTimeout(_slT);_slT=setTimeout(function(){if(e.target.value.trim().length>=4)slFlush()},180)}
 });
 document.addEventListener('click',function(e){
   if(!saleEl('sale-overlay').classList.contains('open'))return;
