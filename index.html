@@ -1773,6 +1773,13 @@ function repTabs(){
   return`<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:10px">${T.map(t=>`<button class="chip ${on===t[0]?'on':''}" style="padding:10px 0;border-radius:10px;font-size:13px" onclick="setRv('${t[0]}')">${t[1]}</button>`).join('')}</div>`;
 }
 
+function sendReport(){
+  const K=core();
+  const t=['Dastan Shop · отчёт: '+periodLabel()+(branchF==='all'?'':' · '+bname(branchF)),
+   'Выручка: '+money(K.st.inc),'Закупка проданного: '+money(K.cogs),'Аренда, зарплаты, прочее: '+money(K.other),
+   'Прибыль: '+money(K.profit),'Чистыми можно взять: '+money(K.take)].join('\n');
+  window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');
+}
 function repSum(){
   const K=core(),st=K.st,sales=salesIn(K.a,K.b),n=sales.length,fz=frozen(K.cm);
   const toBuy=Object.values(orderData()).reduce((s,o)=>s+o.items.length,0);
@@ -1788,7 +1795,8 @@ function repSum(){
     row('Пора заказать',toBuy?toBuy+' тов. ›':'всё есть',go_('buy'))+
     row('Деньги в залежавшемся товаре',money(fz.slow)+' ›',go_('buy'))+
     row('Лучший по прибыли',best?esc(best.name)+' ›':'—',go_('goods'))+
-    (weekly>0?row('Откладывать в неделю на платежи',money(weekly)+' ›',go_('money')):''))}`;
+    (weekly>0?row('Откладывать в неделю на платежи',money(weekly)+' ›',go_('money')):''))}
+  <button class="btn ghost full" onclick="sendReport()">📲 Отправить отчёт в WhatsApp</button>`;
 }
 
 const KINDS={fast:'Быстрые',run:'Продаются',mid:'Средние',slow:'Медленные'};
