@@ -35,7 +35,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .center{position:absolute;inset:0;background:#221c16;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
 .center.show{display:flex}
 .center .lbl{font-size:26px;color:#b3a58c}
-.center .big{font-size:clamp(60px,9vw,130px);font-weight:800}
 .center i{width:120px;height:120px;border-radius:50%;border:4px solid #d9a94a;color:#d9a94a;font-size:64px;font-style:normal;display:grid;place-items:center}
 .center i.err{border-color:#e08a6a;color:#e08a6a}
 .center .ttl{font-size:46px;font-weight:800}
@@ -53,6 +52,21 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .sp{flex:1}
 .go{height:120px;flex:none;border-radius:18px;background:#d9a94a;color:#17130f;font-size:32px;font-weight:700}
 .no{height:64px;flex:none;border-radius:18px;border:1px solid #3a3025;color:#b3a58c;font-size:20px;font-weight:700}
+/* телевизор с ТВ-боксом: низкий экран */
+@media(min-width:901px) and (max-height:620px){
+  body{gap:14px;padding:14px}
+  .scan,.brand{height:58px;font-size:19px}
+  .head{height:38px}.row{min-height:58px;font-size:19px}
+  .total{padding:14px 12px}
+  .go{height:88px;font-size:28px}.no{height:50px}
+}
+@media(min-width:901px) and (max-width:1150px){
+  body{grid-template-columns:minmax(0,1fr) 240px;gap:12px;padding:12px}
+  .row,.head{grid-template-columns:minmax(0,1fr) 62px 128px 78px 90px 30px;column-gap:8px;padding:0 14px}
+  .row{font-size:18px}.q{gap:6px}.q button{width:34px;height:34px}.q b{min-width:42px;height:38px;font-size:21px}
+  .n{white-space:normal;line-height:1.2}
+  .brand{font-size:19px}
+}
 @media(max-width:900px){
   body{height:auto;min-height:100vh;overflow:auto;grid-template-columns:1fr;grid-template-rows:auto;gap:12px;padding:12px}
   .left{height:62vh}
@@ -120,13 +134,11 @@ function render(){
   if(sel>=cart.length)sel=Math.max(0,cart.length-1);
   $('scan').classList.toggle('typing',!!q);
   $('qt').textContent=q||HINT;
-  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'"><div class="n">'+esc(x.name)+'</div><div class="st'+(s===0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q"><button tabindex="-1" data-a="-">−</button><b>'+x.qty+'</b><button tabindex="-1" data-a="+">+</button></div><div class="p">'+money(x.price)+'</div><div class="s">'+money(lineSum(x))+'</div><button class="x" tabindex="-1" data-a="x">✕</button></div>'}).join('');
+  $('rows').innerHTML=cart.map((x,i)=>{const s=stockOf(x.id);return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'"><div class="n">'+esc(x.name)+'</div><div class="st'+(s<=0?' zero':'')+'">'+s+' шт</div><div class="q"><button tabindex="-1" data-a="-">−</button><b>'+x.qty+'</b><button tabindex="-1" data-a="+">+</button></div><div class="p">'+money(x.price)+'</div><div class="s">'+money(lineSum(x))+'</div><button class="x" tabindex="-1" data-a="x">✕</button></div>'}).join('');
   const cur=$('rows').children[sel];if(cur)cur.scrollIntoView({block:'nearest'});
 
   const c=$('center');let h='';
-  const amount=!cart.length&&typed?Number(typed):0;
   if(done)h=(done.err?'<i class="err">!</i>':'<i>✓</i>')+'<div class="ttl">'+esc(done.title)+'</div><div class="lbl">'+esc(done.sub)+'</div>';
-  else if(amount)h='<div class="lbl">Без штрихкода</div><div class="big">'+money(amount)+'</div>';
   else if(!cart.length)h='<div class="lbl">Чек пуст</div>';
   c.innerHTML=h;c.classList.toggle('show',!!h);
 
@@ -135,7 +147,7 @@ function render(){
   r.classList.toggle('show',!!q);
   if(q&&r.children[ri])r.children[ri].scrollIntoView({block:'nearest'});
 
-  $('total').textContent=money(cart.length?cart.reduce((a,x)=>a+lineSum(x),0):amount);
+  $('total').textContent=money(cart.reduce((a,x)=>a+lineSum(x),0));
   const n=cart.reduce((a,x)=>a+(Number(x.qty)||0),0);
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
   netBadge();
@@ -167,32 +179,24 @@ function scan(code){
 }
 function search(){
   const s=q.trim().toLowerCase();
-  res=s?Object.keys(P).filter(id=>P[id]&&(P[id].name||'').toLowerCase().includes(s)).slice(0,8):[];
+  res=s?Object.keys(P).filter(id=>P[id]&&((P[id].name||'').toLowerCase().includes(s)||hasCode(P[id],s))).slice(0,8):[];
   ri=0;
 }
 function applyTyped(){
   const x=cart[sel];if(!x)return;
   x.qty=typed&&typed.length<=4?Number(typed):orig;
 }
-// товар без штрихкода: набрали цену — это отдельная строка чека
-function addLoose(price){
-  clearDone();
-  if(cart[sel]&&typed)cart[sel].qty=orig;
-  typed='';
-  if(price>0&&price<=9999999){cart.unshift({id:'',name:'Без штрихкода',price,qty:1});sel=0;beep(true)}else beep(false);
-  render();
-}
 function typeChar(ch){
   clearDone();
-  if(!q&&ch==='+'){if(typed)addLoose(Number(typed));return}
-  if(!q&&/^\d$/.test(ch)){
+  if(!q&&cart.length&&/^\d$/.test(ch)){
     if(Date.now()-lastDigit>1500)typed='';   // после паузы набирается новое число
     lastDigit=Date.now();
     if(!typed&&cart[sel])orig=cart[sel].qty;
-    if(cart.length){if(typed.length<14)typed+=ch;applyTyped()}
-    else if(typed.length<14&&!(typed===''&&ch==='0'))typed+=ch;
+    if(typed.length<14)typed+=ch;
+    applyTyped();
   }else{
-    if(!q&&typed){if(cart[sel])cart[sel].qty=orig;q=typed;typed=''}
+    if(!q&&!/[\p{L}\p{N}]/u.test(ch))return;
+    typed='';   // набранное количество остаётся
     q+=ch;search();
   }
   render();
@@ -210,14 +214,13 @@ function cancel(){
 }
 
 function enter(){
-  if(q){if(res[ri]){beep(true);add(res[ri])}else beep(false);return}
+  if(q){if(/^\d{4,}$/.test(q))scan(q);else if(res[ri]){beep(true);add(res[ri])}else{beep(false);q='';res=[]}render();return}
   if(typed.length>=8){scan(typed);return}           // штрихкод, набранный вручную
   if(cart.length&&typed.length>4){cart[sel].qty=orig;typed='';beep(false);render();return}
-  if(cart.length){finish();return}
-  if(typed)addLoose(Number(typed));
+  if(cart.length)finish();
 }
 const newId=()=>'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const taken=()=>cart.filter(x=>Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0,cost:x.id?costOf(x.id):0}));
+const taken=()=>cart.filter(x=>Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0,cost:costOf(x.id)}));
 function push(rec){const a=load(K_Q,[]);a.push(rec);save(K_Q,a)}
 function reset(){cart=[];sel=0;typed='';q='';res=[]}
 function finish(){
@@ -228,7 +231,7 @@ function finish(){
 }
 function forSelf(){
   if(q||!cart.length)return;
-  const items=taken().filter(x=>x.productId);if(!items.length){beep(false);return}
+  const items=taken();if(!items.length){beep(false);return}
   push({kind:'self',id:newId(),date:today(),ts:Date.now(),items});
   const n=Math.round(items.reduce((a,x)=>a+x.qty,0)*1000)/1000;
   reset();beep(true);showDone('Взяли для себя','товаров: '+n+' · списаны со склада');render();flush();
@@ -274,7 +277,7 @@ document.addEventListener('keydown',e=>{
     render();
   }
   else if(k==='Delete'){if(!q&&cart.length)del(sel)}
-  else if(k==='Escape'){if(typed&&cart[sel])cart[sel].qty=orig;typed='';q='';res=[];clearDone();render()}
+  else if(k==='Escape'){if(!q&&typed&&cart[sel])cart[sel].qty=orig;typed='';q='';res=[];clearDone();render()}
 });
 document.addEventListener('mousedown',e=>e.preventDefault()); // кнопки не забирают клавиатуру
 $('rows').addEventListener('click',e=>{
