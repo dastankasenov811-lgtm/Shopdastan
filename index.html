@@ -1661,7 +1661,8 @@ function cntApply(){
   put('stocklog/'+uid(),{date:iso(new Date()),ts:Date.now(),type:'inventory',items});
   cntVals={};toast('Остатки обновлены');render();
 }
-const WO_REASONS=['Брак','Срок годности','Потеря','Другое'];
+const WO_REASONS=['Брак','Срок годности','Потеря','Для себя','Другое'];
+const selfList=(a,b)=>ent(S.writeoffs).filter(([,w])=>w.reason==='Для себя'&&w.date>=a&&w.date<b).sort((x,y)=>y[1].ts-x[1].ts);
 let woQ='',woSel='',woReason='Брак';
 function woSearch(v){
   woQ=v;const q=v.trim().toLowerCase(),el=$('#wo_res');if(!el)return;
@@ -1679,7 +1680,7 @@ function woSave(){
 }
 function woDel(id){const w=S.writeoffs[id];if(!w||!confirm('Отменить списание и вернуть '+w.qty+' шт на склад?'))return;
   const p=R.products[w.productId];if(p)rput('products/'+w.productId+'/qty',(Number(p.qty)||0)+w.qty);put('writeoffs/'+id,null);}
-function woLoss(a,b){return ent(S.writeoffs).filter(([,w])=>w.date>=a&&w.date<b).reduce((s,[,w])=>s+(w.loss||0),0)}
+function woLoss(a,b){return ent(S.writeoffs).filter(([,w])=>w.reason!=='Для себя'&&w.date>=a&&w.date<b).reduce((s,[,w])=>s+(w.loss||0),0)}
 function viewWO(){
   const p=R.products[woSel],t0=new Date();t0.setDate(t0.getDate()-30);const from=iso(t0);
   const L=ent(S.writeoffs).filter(([,w])=>w.date>=from).sort((a,b)=>b[1].ts-a[1].ts),byR={};
@@ -1802,6 +1803,7 @@ const itCost=(it,cm)=>it.cost!=null?Number(it.cost):Number((cm[it.productId]||{}
 function prodStat(from,to){
   const cm=costMap(),m={};
   allSales().filter(s=>s.date>=from&&(!to||s.date<=to)).forEach(s=>(s.items||[]).forEach(it=>{
+    if(!it.productId)return;
     const o=m[it.productId]=m[it.productId]||{id:it.productId,name:(R.products[it.productId]||{}).name||it.name||'Товар',q:0,rev:0,prof:0,last:''};
     const q=Number(it.qty)||0,pr=Number(it.price)||0;o.q+=q;o.rev+=pr*q;o.prof+=(pr-itCost(it,cm))*q;if(s.date>o.last)o.last=s.date;
   }));
@@ -1826,11 +1828,12 @@ function scrSum(){
   const top=Object.values(prodStat(K.a,dayBefore(K.b))).sort((x,y)=>y.q-x.q)[0];
   const day=period==='today'?'сегодня':period==='yest'?'вчера':'за период';
   const sup=Object.entries(K.D.by).filter(([,o])=>o.cost>0).sort((a,b)=>b[1].cost-a[1].cost);
-  const total=K.cogs+K.planned+K.res;
+  const total=K.cogs+K.planned+K.res,own=selfList(K.a,K.b);
   return head('Главная')+periods()+branchSel()+
   `<div class="card nv-hero"><div class="muted">Чистыми можно взять ${day}</div><div class="nv-big">${money(K.take)}</div>${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
   <div class="grid"><div class="kpi"><small>Выручка</small><b>${money(K.st.inc)}</b></div><div class="kpi"><small>Затраты</small><b>${money(K.st.exp)}</b></div>
   <div class="kpi"><small>Чеков</small><b>${n}</b></div><div class="kpi"><small>Средний чек</small><b>${n?money(K.D.rev/n):'—'}</b></div></div>`+
+  (own.length?box(row('Взяли для себя '+day,`<span class="gold">${money(own.reduce((s,[,w])=>s+(w.loss||0),0))} ›</span>`,"openSub('self')")):'')+
   h3('Отложить '+day)+box(
     (sup.length?sup.map(([nm,o])=>row('Поставщику: '+esc(nm),money(o.cost),"setRv('supp')")).join(''):'')+
     (K.cogs-K.D.cost>0?row('Закупка проданного без накладной',money(K.cogs-K.D.cost)):'')+
@@ -1922,7 +1925,7 @@ function scrStock(){
   const many=P.filter(([id,p])=>days>=7&&sold[id]&&(Number(p.qty)||0)>sold[id].q/days*60).length;
   const mv=[];
   ent(R.deliveries).forEach(([,d])=>(d&&d.items||[]).forEach(it=>d.date&&mv.push({d:d.date,n:'Поступление · '+(it.name||(R.products[it.productId]||{}).name||'товар'),v:'+'+n2(Number(it.qty)||0)})));
-  allSales().forEach(s=>(s.items||[]).forEach(it=>mv.push({d:s.date,n:'Продажа · '+it.name,v:'−'+n2(Number(it.qty)||0)})));
+  allSales().forEach(s=>(s.items||[]).forEach(it=>it.productId&&mv.push({d:s.date,n:'Продажа · '+it.name,v:'−'+n2(Number(it.qty)||0)})));
   allTx().filter(t=>t.cat==='Возврат').forEach(t=>mv.push({d:t.date,n:'Возврат · '+(t.retName||''),v:'+'+n2(t.retQty||0)}));
   ent(S.writeoffs).forEach(([,w])=>w.date&&mv.push({d:w.date,n:'Списание · '+(w.name||(R.products[w.productId]||{}).name||'товар'),v:'−'+n2(Number(w.qty)||0)}));
   mv.sort((a,b)=>b.d.localeCompare(a.d));
@@ -2025,6 +2028,9 @@ function subPage(){
   const P={inv:viewInv,shift:viewShift,order:viewOrder,count:viewCount,wo:viewWO,save:viewSavePage,supp:viewSuppPage};
   const back=`<button class="nv-back" onclick="openSub('')">‹ Назад</button>`;
   if(P[sub])return P[sub]().replace(/← (Склад|Отчёты)/g,'‹ Назад');
+  if(sub==='self'){const K=core(),l=selfList(K.a,K.b),t=l.reduce((s,[,w])=>s+(w.loss||0),0);
+    return back+`<h2 class="nv-title">Для себя</h2>`+periods()+`<div class="card nv-hero"><div class="muted">По закупочной цене</div><div class="nv-big">${money(t)}</div></div>`+
+    box(l.map(([id,w])=>row(esc(w.name)+`<div class="muted">${dm2(w.date)} · ${w.qty} шт × ${w.cost?money(w.cost):'нет закупочной цены'}</div>`,money(w.loss||0)+` <button class="chip" onclick="event.stopPropagation();woDel('${id}')">↩</button>`)).join('')||empty('Ничего не брали'))}
   if(sub==='cal')return back+viewCal();
   if(sub==='rets'){const l=allTx().filter(t=>t.cat==='Возврат').sort((a,b)=>b.date.localeCompare(a.date));return back+`<h2 class="nv-title">Возвраты</h2>`+box(l.map(t=>row(dmS(t.date)+' · '+esc(t.note||''),money(-t.base))).join('')||empty('Возвратов не было'))+`<button class="btn full" onclick="returnForm()">Записать возврат</button>`}
   if(sub==='exp'){const E=expiring(),l=E.old.concat(E.soon);return back+`<h2 class="nv-title">Сроки годности</h2>`+box(l.map(x=>row(esc(x.name),dmS(x.d),`sub='';openCard(${q_(x.id)})`)).join('')||empty('Срок указывается в карточке товара'))}
