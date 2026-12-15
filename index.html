@@ -852,6 +852,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;b
 .nv #nav button.nv-nav{font-size:11px;padding:7px 0 5px;border-radius:28px;color:#e9e9ea;line-height:1.2}
 .nv #nav button.nv-nav svg{display:block;margin:0 auto 2px;width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .nv #nav button.nv-nav.on{background:#2b2d31;color:var(--gold);font-weight:700}
+.nv-ok{position:absolute;right:10px;top:50%;transform:translateY(-35%);width:44px;height:44px;border-radius:50%;border:2px solid var(--gold);background:transparent;color:var(--gold);font-size:22px;font-weight:900}
+.nv-ok.on{background:var(--gold);color:var(--on)}
 .nv-tight{margin-bottom:6px}
 .nv-lg{display:flex;gap:16px;font-size:12px;color:var(--mut);margin-bottom:4px}.nv-lg u{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
 .nv-br{display:grid;grid-template-columns:58px 1fr 52px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.nv-br:last-child{border:0}
@@ -1909,7 +1911,7 @@ function scrSum(){
   const kpi=(t,v,c)=>`<div class="kpi"><small>${t}</small><b${c?' class="gold"':''}>${v}</b></div>`;
   return head('Главная')+periods()+branchSel()+
   `<div class="card nv-hero"><div class="muted">Чистыми</div><div class="nv-big">${money(K.take)}</div>${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
-  <div class="grid">${kpi('Выручка',money(K.st.inc))+kpi('Валовая прибыль',money(K.st.inc-K.cogs),1)+kpi('Расходы всего',money(K.st.exp))+kpi('Отложить',money(total))+kpi('Чеков',n)+kpi('Средний чек',n?money(K.D.rev/n):'—')}</div>`+
+  <div class="grid">${kpi('Выручка',money(K.st.inc))+kpi('Валовая прибыль',money(K.st.inc-K.cogs),1)+kpi('Расходы всего',money(K.st.exp))+`<div class="kpi" style="position:relative"><small>Отложить</small><b>${money(total)}</b>${period==='today'&&plansList().length?`<button class="nv-ok${plansDoneToday()?' on':''}" onclick="keep(saveToday)" aria-label="Я отложил">✓</button>`:''}</div>`+kpi('Чеков',n)+kpi('Средний чек',n?money(K.D.rev/n):'—')}</div>`+
   (own.length?box(row('Взяли для себя '+day,`<span class="gold">${money(own.reduce((s,[,w])=>s+(w.loss||0),0))} ›</span>`,"openSub('self')")):'')+
   `<button class="btn ghost full" style="margin-bottom:12px" onclick="setRv('hist')">🧾 История продаж и расходов ›</button>`+
   h3('Диаграмма')+chart()+
@@ -1920,7 +1922,6 @@ function scrSum(){
     K.plans.map(x=>row(esc(x.name),money(x.v),"openSub('plans')")).join('')+
     (K.res?row(`Резерв ${K.rp}%`,money(K.res)):'')+
     (total>0?row('<b class="gold">Всего отложить</b>',`<span class="gold">${money(total)}</span>`):empty('Пока нечего откладывать')))+
-  (period==='today'&&plansList().length?`<button class="btn${plansDoneToday()?' ghost':''} full" style="margin-bottom:12px" onclick="keep(saveToday)">${plansDoneToday()?'✓ Отложено сегодня · отменить':'✓ Я отложил сегодняшнюю долю'}</button>`:'')+
   `<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" onclick="openSub('cal')">Календарь</button><button class="btn ghost sm" onclick="openSub('plans')">Платежи</button><button class="btn ghost sm" onclick="openSub('pies')">Диаграммы</button></div>`+
   buyStats(sales)+
   h3('Самый продаваемый '+day)+box(top?row(esc(top.name),`<span class="gold">${n2(top.q)} шт</span>`,`openCard(${q_(top.id)})`):empty('Нет продаж через сканер'))+
