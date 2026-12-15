@@ -1587,6 +1587,18 @@ function planSave(type,id){
   if(type==='once')d.due=dp.sel;else{if(!id||d.day!==dp.sel)d.since=iso(new Date());d.day=dp.sel;}
   put('plans/'+(id||uid()),d);closeM();
 }
+function plansDoneToday(){const t=iso(new Date()),l=plansList();return l.length>0&&planShare(1).every(x=>(S.plans[x.id]||{}).doneDay===t)}
+function saveToday(){
+  const t=iso(new Date());
+  if(plansDoneToday()){
+    plansList().forEach(([id,p])=>{if(p.doneDay!==t)return;const c=planCalc(p);put('plans/'+id,Object.assign({},p,{saved:Math.max(0,c.saved-(p.doneAmt||0)),doneDay:'',doneAmt:0}))});
+    toast('Отметка отменена');return;
+  }
+  let sum=0;
+  planShare(1).forEach(x=>{const p=S.plans[x.id];if(p.doneDay===t)return;const c=planCalc(p),v=Math.round(x.v);sum+=v;
+    put('plans/'+x.id,Object.assign({},p,{saved:c.saved+v,cycle:p.type==='monthly'?iso(c.due):p.cycle||'',doneDay:t,doneAmt:v}))});
+  toast('Отложено: '+money(sum));
+}
 function planAddSaved(id){
   const p=S.plans[id],c=planCalc(p),v=parseFloat(prompt('Сколько отложили, ₸?',Math.round(c.late?c.remain:c.perWeek))||'');
   if(!(v>0))return;
@@ -1851,7 +1863,8 @@ function priceIssues(){
 
 // сколько отложить на обязательные платежи за n дней
 function planShare(n){
-  return plansList().map(([id,p])=>{const c=planCalc(p);return{id,name:p.name||'Платёж',v:c.late?c.remain:Math.min(c.remain,c.remain/Math.max(1,c.days)*n)}}).filter(x=>x.v>0);
+  const t=iso(new Date());
+  return plansList().map(([id,p])=>{const c=planCalc(p),r=c.remain+(p.doneDay===t?(p.doneAmt||0):0);return{id,name:p.name||'Платёж',v:c.late?r:Math.min(r,r/Math.max(1,c.days)*n)}}).filter(x=>x.v>0);
 }
 let chTab='week';
 function setCh(k){keep(()=>{chTab=k;render()})}
@@ -1907,6 +1920,7 @@ function scrSum(){
     K.plans.map(x=>row(esc(x.name),money(x.v),"openSub('plans')")).join('')+
     (K.res?row(`Резерв ${K.rp}%`,money(K.res)):'')+
     (total>0?row('<b class="gold">Всего отложить</b>',`<span class="gold">${money(total)}</span>`):empty('Пока нечего откладывать')))+
+  (period==='today'&&plansList().length?`<button class="btn${plansDoneToday()?' ghost':''} full" style="margin-bottom:12px" onclick="keep(saveToday)">${plansDoneToday()?'✓ Отложено сегодня · отменить':'✓ Я отложил сегодняшнюю долю'}</button>`:'')+
   `<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" onclick="openSub('cal')">Календарь</button><button class="btn ghost sm" onclick="openSub('plans')">Платежи</button><button class="btn ghost sm" onclick="openSub('pies')">Диаграммы</button></div>`+
   buyStats(sales)+
   h3('Самый продаваемый '+day)+box(top?row(esc(top.name),`<span class="gold">${n2(top.q)} шт</span>`,`openCard(${q_(top.id)})`):empty('Нет продаж через сканер'))+
