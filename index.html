@@ -1590,16 +1590,34 @@ function planSave(type,id){
   put('plans/'+(id||uid()),d);closeM();
 }
 function plansDoneToday(){const t=iso(new Date()),l=plansList();return l.length>0&&planShare(1).every(x=>(S.plans[x.id]||{}).doneDay===t)}
-function saveToday(){
-  const t=iso(new Date());
-  if(plansDoneToday()){
-    plansList().forEach(([id,p])=>{if(p.doneDay!==t)return;const c=planCalc(p);put('plans/'+id,Object.assign({},p,{saved:Math.max(0,c.saved-(p.doneAmt||0)),doneDay:'',doneAmt:0}))});
-    toast('Отметка отменена');return;
-  }
-  let sum=0;
-  planShare(1).forEach(x=>{const p=S.plans[x.id];if(p.doneDay===t)return;const c=planCalc(p),v=Math.round(x.v);sum+=v;
-    put('plans/'+x.id,Object.assign({},p,{saved:c.saved+v,cycle:p.type==='monthly'?iso(c.due):p.cycle||'',doneDay:t,doneAmt:v}))});
-  toast('Отложено: '+money(sum));
+function todayParts(){
+  const t=iso(new Date()),out=[];
+  plansList().forEach(([id,p])=>{
+    const c=planCalc(p),prev=p.doneDay===t?(p.doneAmt||0):0;
+    const p0=Object.assign({},p,{saved:Math.max(0,c.saved-prev)}),c0=planCalc(p0);
+    const v=c0.late?c0.remain:c0.remain/Math.max(1,c0.days);
+    out.push({id,p,p0,c0,prev,v});
+  });
+  return out;
+}
+function saveTodayForm(){
+  const P=todayParts(),done=plansDoneToday(),cur=Math.round(done?P.reduce((s,x)=>s+x.prev,0):P.reduce((s,x)=>s+x.v,0));
+  modal(`<h3>Сколько отложили сегодня?</h3><div class="muted" style="margin-bottom:8px">Доля на сегодня: ${money(Math.round(P.reduce((s,x)=>s+x.v,0)))}. Впишите свою сумму, если отложили больше или меньше. Сумма разделится по платежам пропорционально их долям.</div>
+  <label>Сумма, ₸</label><input id="sd_amt" type="number" inputmode="numeric" value="${cur}">
+  <button class="btn full" style="margin-top:10px" onclick="saveToday($('#sd_amt').value)">Сохранить</button>
+  ${done?`<button class="btn ghost full" style="margin-top:8px" onclick="saveToday(0)">Отменить отметку</button>`:''}`);
+}
+function saveToday(val){
+  const total=Math.max(0,Math.round(parseFloat(val)||0)),t=iso(new Date()),P=todayParts();
+  closeM();
+  if(!total){P.forEach(x=>put('plans/'+x.id,Object.assign({},x.p0,{doneDay:'',doneAmt:0})));toast('Отметка снята');return}
+  const act=P.filter(x=>x.c0.remain>0),W=act.reduce((s,x)=>s+x.v,0)||1;let left=total;
+  act.forEach((x,i)=>{
+    const a=i===act.length-1?left:Math.round(total*x.v/W);left-=a;
+    put('plans/'+x.id,Object.assign({},x.p0,{saved:(x.p0.saved||0)+a,cycle:x.p0.type==='monthly'?iso(x.c0.due):x.p0.cycle||'',doneDay:t,doneAmt:a}));
+  });
+  P.filter(x=>x.c0.remain<=0&&x.prev).forEach(x=>put('plans/'+x.id,Object.assign({},x.p0,{doneDay:'',doneAmt:0})));
+  toast('Отложено: '+money(total));
 }
 function planAddSaved(id){
   const p=S.plans[id],c=planCalc(p),v=parseFloat(prompt('Сколько отложили, ₸?',Math.round(c.late?c.remain:c.perWeek))||'');
@@ -1911,7 +1929,7 @@ function scrSum(){
   const kpi=(t,v,c)=>`<div class="kpi"><small>${t}</small><b${c?' class="gold"':''}>${v}</b></div>`;
   return head('Главная')+periods()+branchSel()+
   `<div class="card nv-hero"><div class="muted">Чистыми</div><div class="nv-big">${money(K.take)}</div>${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
-  <div class="grid">${kpi('Выручка',money(K.st.inc))+kpi('Валовая прибыль',money(K.st.inc-K.cogs),1)+kpi('Расходы всего',money(K.st.exp))+`<div class="kpi" style="position:relative"><small>Отложить</small><b>${money(total)}</b>${period==='today'&&plansList().length?`<button class="nv-ok${plansDoneToday()?' on':''}" onclick="keep(saveToday)" aria-label="Я отложил">✓</button>`:''}</div>`+kpi('Чеков',n)+kpi('Средний чек',n?money(K.D.rev/n):'—')}</div>`+
+  <div class="grid">${kpi('Выручка',money(K.st.inc))+kpi('Валовая прибыль',money(K.st.inc-K.cogs),1)+kpi('Расходы всего',money(K.st.exp))+`<div class="kpi" style="position:relative"><small>Отложить</small><b>${money(total)}</b>${period==='today'&&plansList().length?`<button class="nv-ok${plansDoneToday()?' on':''}" onclick="saveTodayForm()" aria-label="Я отложил">✓</button>`:''}</div>`+kpi('Чеков',n)+kpi('Средний чек',n?money(K.D.rev/n):'—')}</div>`+
   (own.length?box(row('Взяли для себя '+day,`<span class="gold">${money(own.reduce((s,[,w])=>s+(w.loss||0),0))} ›</span>`,"openSub('self')")):'')+
   `<button class="btn ghost full" style="margin-bottom:12px" onclick="setRv('hist')">🧾 История продаж и расходов ›</button>`+
   h3('Диаграмма')+chart()+
