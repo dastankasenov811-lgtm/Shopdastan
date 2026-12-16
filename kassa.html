@@ -81,6 +81,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .row .n{grid-column:1}.row .x{grid-column:2;grid-row:1}.row .st{text-align:left}.row .p{display:none}.row .q{justify-content:flex-start;grid-column:1}.row .s{grid-column:2;grid-row:3}
   .brand{height:auto}.sp{display:none}
 }
+#inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
+#inst.show{display:flex}
+#inst div{background:#221c16;border:2px solid #d9a94a;border-radius:22px;padding:36px 44px;text-align:center;max-width:560px}
+#inst h2{font-size:30px;margin-bottom:10px}
+#inst p{font-size:19px;color:#b3a58c;margin-bottom:24px}
+#inst button{font-size:24px;font-weight:700;border-radius:16px;padding:16px 34px;margin:0 6px}
+#inst .y{background:#d9a94a;color:#17130f}
+#inst .n{border:1px solid #3a3025;color:#b3a58c}
 </style>
 </head>
 <body>
@@ -100,6 +108,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   <button class="go" id="go" tabindex="-1">Завершить</button>
   <button class="no" id="no" tabindex="-1">Отменить чек</button>
 </div>
+
+<div id="inst"><div><h2>Установить кассу как приложение?</h2><p>Откроется на весь экран, отдельно от браузера</p><button class="y" id="iy">Установить</button><button class="n" id="in">Не сейчас</button></div></div>
 
 <script>
 const HINT='Наведите пистолет на товар или введите название / штрихкод';
@@ -266,9 +276,17 @@ function flushBurst(){
   for(const ch of s)typeChar(ch);
   return false;
 }
+let ip=null;
+const instOpen=()=>$('inst').classList.contains('show');
+function instHide(){$('inst').classList.remove('show')}
+function instGo(){if(!ip)return instHide();ip.prompt();ip.userChoice.then(()=>{ip=null;instHide()})}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;try{if(sessionStorage.ds_inst_no)return}catch(_){}$('inst').classList.add('show')});
+window.addEventListener('appinstalled',()=>{ip=null;instHide()});
+$('iy').onclick=instGo;$('in').onclick=()=>{try{sessionStorage.ds_inst_no=1}catch(_){}instHide()};
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const k=e.key;
+  if(instOpen()){e.preventDefault();if(k==='Enter')instGo();else if(k==='Escape')$('in').onclick();return}
   if(k.length===1&&(k!==' '||q||burst)){e.preventDefault();burst+=k;clearTimeout(bt);bt=setTimeout(flushBurst,70);return}
   if(!['Enter',' ','Tab','ArrowUp','ArrowDown','Backspace','Delete','Escape'].includes(k))return;
   e.preventDefault();
