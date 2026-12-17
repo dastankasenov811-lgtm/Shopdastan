@@ -3321,7 +3321,7 @@ async function lookupBarcodeExternal(barcode){
   const st=window._lookupStatus={ok:[],fail:[],ai:''};
   const vars=gtinVariants(barcode);
   const save=(d,src)=>{
-    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',imageUrl:d.imageUrl||null,updatedAt:Date.now(),source:src||d.source||''};
+    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',imageUrl:null,updatedAt:Date.now(),source:src||d.source||''};
     vars.forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),c).catch(()=>{}));
     return c;
   };
@@ -3335,7 +3335,7 @@ async function lookupBarcodeExternal(barcode){
   jobs.push(oldServiceLookup(vars[0]||barcode,st));
   const found=(await Promise.all(jobs)).find(x=>x&&x.name);
   if(found)return save(found);
-  // 3. ИИ ищет товар по штрихкоду в интернете: название, бренд, объём, цвет/вкус, фото
+  // 3. ИИ ищет товар по штрихкоду в интернете: название, бренд, объём, цвет/вкус
   const ai=await aiLookupBarcode(vars[vars.length-1]||barcode,st);
   if(ai)return save(ai,'ai');
   return null;
@@ -3356,7 +3356,7 @@ async function aiLookupBarcode(barcode,st){
           role:'user',
           content:`Найди в интернете товар по штрихкоду (EAN/UPC) ${barcode}. Проверь Open Food Facts, upcitemdb, barcode-list, goods.ru, korzinka.kz, magnum.kz, официальные сайты производителей, Kaspi.kz, Wildberries, Ozon. Если нашёл несколько совпадений, выбирай то, где штрихкод указан явно.
 Ответь ТОЛЬКО JSON без markdown и пояснений:
-{"name":"короткое название товара БЕЗ объёма, веса, жирности и вкуса (например: Йогурт Растишка)","brand":"бренд","weight":"объём или вес с единицей (например: 1 л, 450 г)","info":"цвет, вкус, жирность и т.п. через запятую (например: клубника, 3,2%) или пустая строка","imageUrl":"прямая ссылка на фото упаковки (jpg/png/webp) или null"}
+{"name":"короткое название товара БЕЗ объёма, веса, жирности и вкуса (например: Йогурт Растишка)","brand":"бренд","weight":"объём или вес с единицей (например: 1 л, 450 г)","info":"цвет, вкус, жирность и т.п. через запятую (например: клубника, 3,2%) или пустая строка"}
 Если штрихкод в источниках не подтверждён, не угадывай. Верни {"name":null}`
         }]
       })
@@ -3368,7 +3368,7 @@ async function aiLookupBarcode(barcode,st){
     if(!jsonMatch){if(st)st.ai='ИИ не нашёл';return null}
     const parsed=JSON.parse(jsonMatch[0]);
     if(!parsed.name){if(st)st.ai='ИИ не нашёл';return null}
-    return {name:cleanProdName(parsed.name,parsed.weight),brand:parsed.brand||'',weight:parsed.weight||'',info:parsed.info||'',imageUrl:parsed.imageUrl||null};
+    return {name:cleanProdName(parsed.name,parsed.weight),brand:parsed.brand||'',weight:parsed.weight||'',info:parsed.info||''};
   }catch(e){console.log('aiLookupBarcode error:',e);if(st)st.ai='ИИ недоступен: '+(e&&e.message||e);return null;}
 }
 // причина «не найден»: сервисы не ответили или товара правда нет
@@ -3387,7 +3387,7 @@ async function showBarcodeLookupResult(barcode){
   const body=document.getElementById('bc-result-body');
   if(data&&data.name){
     document.getElementById('bc-result-title').textContent='В каталоге не найден';
-    const img=data.imageUrl?`<img class="bc-big-img" src="${data.imageUrl}">`:`<div class="bc-big-img bc-big-emoji">📦</div>`;
+    const img=`<div class="bc-big-img bc-big-emoji">📦</div>`;
     body.innerHTML=`<div class="bc-card">
       <div class="bc-card-imgwrap">${img}</div>
       <div class="bc-card-body">
@@ -3430,7 +3430,7 @@ function fillFormWithLookup(barcode,data){
   if(data.name)document.getElementById('f-name').value=data.name;
   if(data.weight)document.getElementById('f-weight').value=data.weight;
   if(data.info&&!document.getElementById('f-info').value)document.getElementById('f-info').value=data.info;
-  if(data.imageUrl){
+  if(false&&data.imageUrl){
     selFile=null;pendingLookupImageUrl=data.imageUrl;
     const img=document.getElementById('preview-img');img.src=data.imageUrl;img.style.display='block';
     document.getElementById('preview-emoji').style.display='none';
