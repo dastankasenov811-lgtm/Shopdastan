@@ -554,7 +554,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
       <div class="header-sub">Dastan Shop</div>
       <div class="header-main" id="header-title">Каталог</div>
     </div>
-    <input class="search-box" id="header-search" placeholder="🔍 Поиск..." oninput="onHeaderSearch()" style="display:none">
+    <input class="search-box" id="header-search" data-gun="search" placeholder="🔍 Поиск..." oninput="onHeaderSearch()" style="display:none">
   </div>
 </div>
 
@@ -570,7 +570,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
 
 <!-- HOME SEARCH -->
 <div class="home-search-wrap" id="home-search-wrap">
-  <input class="home-search" id="home-search-input" placeholder="🔍 Поиск по товарам и категориям..." oninput="onHomeSearch()">
+  <input class="home-search" id="home-search-input" data-gun="search" placeholder="🔍 Поиск по товарам и категориям..." oninput="onHomeSearch()">
 </div>
 
 <!-- SEARCH RESULTS -->
@@ -2842,7 +2842,7 @@ function onHomeSearch(){
   const cats=window._categories,prods=window._products;
   const counts={};Object.values(prods).forEach(p=>{if(p.catId){counts[p.catId]=(counts[p.catId]||0)+1;}});
   const matchCats=Object.entries(cats).filter(([id,c])=>c.name?.toLowerCase().includes(q));
-  const matchProds=Object.entries(prods).filter(([id,p])=>p.name?.toLowerCase().includes(q));
+  const matchProds=Object.entries(prods).filter(([id,p])=>p.name?.toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q)));
   let html='';
   if(matchCats.length){
     html+=`<div class="search-section-title">📂 Категории</div>`;
@@ -2972,7 +2972,7 @@ function renderProducts(){
     if(currentSubCatId!=='all')return p.catId===currentSubCatId;
     return p.catId===catId||subcatIds.includes(p.catId);
   });
-  if(search)prods=prods.filter(p=>p.name?.toLowerCase().includes(search));
+  if(search)prods=prods.filter(p=>p.name?.toLowerCase().includes(search)||(/^\d{6,}$/.test(search)&&productHasBarcode(p,search)));
   const total=prods.length;
   const grid=document.getElementById('product-grid'),empty=document.getElementById('empty-state');
   if(prods.length===0){grid.style.display='none';empty.style.display='block';document.getElementById('empty-text').textContent=search?'Ничего не найдено':'Нет товаров';return;}
@@ -3052,8 +3052,66 @@ function updateBarcodeField(bid,value){
 }
 function renderBarcodeRows(){
   const list=document.getElementById('barcodes-list');if(!list)return;
-  list.innerHTML=currentBarcodes.map(b=>`<div class="barcode-row"><input type="text" placeholder="Штрихкод (например, для другого вкуса)" value="${b.value||''}" oninput="updateBarcodeField('${b.bid}',this.value)"><button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`).join('');
+  list.innerHTML=currentBarcodes.map(b=>`<div class="barcode-row"><input type="text" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод (например, для другого вкуса)" value="${b.value||''}" oninput="updateBarcodeField('${b.bid}',this.value)"><button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`).join('');
 }
+
+// ---- ПИСТОЛЕТ (сканер как клавиатура) ----
+// Пистолет печатает цифры очень быстро и в конце жмёт Enter. Работает в поиске, в строках штрихкода формы товара
+// и на любом месте каталога, когда ни одно поле не выбрано.
+function gunBarcodeRow(bid,code){
+  updateBarcodeField(bid,code);renderBarcodeRows();
+  const hit=Object.entries(window._products).find(([id,p])=>id!==editingId&&productHasBarcode(p,code));
+  if(hit){showToast('Такой штрихкод уже привязан к «'+(hit[1].name||'товару')+'»');return}
+  if(!document.getElementById('f-name').value.trim())fillFormFromBarcodeLookup(code);
+  else showToast('Штрихкод добавлен ✓');
+}
+function gunDone(code,src,el){
+  code=String(code||'').replace(/\D/g,'');if(code.length<6)return;
+  if(src==='bcrow'&&el){gunBarcodeRow(el.dataset.bid,code);return}
+  if(src==='search'&&el){el.value='';el.dispatchEvent(new Event('input',{bubbles:true}))}
+  if(document.getElementById('prod-modal').classList.contains('open')){
+    let row=currentBarcodes.find(b=>!b.value);
+    if(!row){addBarcodeRow();row=currentBarcodes[currentBarcodes.length-1]}
+    gunBarcodeRow(row.bid,code);return;
+  }
+  barcodeScanMode='lookup';pendingBarcodeRowId=null;
+  onBarcodeDetected(code);
+}
+(function(){
+  const FAST=45;                       // мс между знаками: быстрее — это пистолет, а не человек
+  let buf='',first=0,last=0,timer=0;
+  const reset=()=>{buf='';first=last=0;clearTimeout(timer)};
+  const blocked=()=>['sale-overlay','barcode-overlay','bc-result-modal','cam-modal','login'].some(id=>{const e=document.getElementById(id);return e&&(e.classList.contains('open')||e.classList.contains('show'))});
+  document.addEventListener('keydown',function(e){
+    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    const t=e.target,gun=t&&t.dataset&&t.dataset.gun;
+    if(gun){
+      if(e.key==='Enter'){const v=(t.value||'').trim();if(/^\d{6,}$/.test(v)){e.preventDefault();clearTimeout(timer);gunDone(v,gun,t)}}
+      return;
+    }
+    if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||(t&&t.isContentEditable))return;
+    if(blocked())return;
+    const now=Date.now();
+    if(e.key==='Enter'){if(buf.length>=6){e.preventDefault();const c=buf;reset();gunDone(c,'global')}else reset();return}
+    if(!/^\d$/.test(e.key)){reset();return}
+    if(buf&&now-last>150)reset();
+    if(!buf)first=now;
+    buf+=e.key;last=now;clearTimeout(timer);
+    timer=setTimeout(function(){
+      if(buf.length>=8&&(last-first)/buf.length<FAST){const c=buf;reset();gunDone(c,'global')}else reset();
+    },160);
+  });
+  // пистолет без Enter в конце: быстрый ввод в поле останавливается — считаем штрихкодом
+  let fi=0,la=0,ft=0;
+  document.addEventListener('input',function(e){
+    const t=e.target,gun=t&&t.dataset&&t.dataset.gun;if(!gun)return;
+    const now=Date.now();if(!fi||now-la>300)fi=now;la=now;clearTimeout(ft);
+    ft=setTimeout(function(){
+      const v=(t.value||'').trim();
+      if(t.isConnected&&/^\d{8,}$/.test(v)&&(la-fi)/v.length<FAST){fi=la=0;gunDone(v,gun,t)}
+    },160);
+  });
+})();
 
 // ---- VARIANTS (несколько весов/цен в одной карточке) ----
 function toggleVariants(){
@@ -3422,7 +3480,7 @@ async function fillFormFromBarcodeLookup(barcode){
 }
 function fillFormWithLookup(barcode,data){
   if(!currentBarcodes.length||currentBarcodes.every(b=>!b.value))currentBarcodes=[{bid:'tmp_'+Date.now(),value:barcode}];
-  else{
+  else if(!currentBarcodes.some(b=>b.value===barcode)){
     const empty=currentBarcodes.find(b=>!b.value);
     if(empty)empty.value=barcode;else currentBarcodes.push({bid:'tmp_'+Date.now(),value:barcode});
   }
