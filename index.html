@@ -1542,7 +1542,7 @@ const planWeekTotal=()=>plansList().reduce((s,[,p])=>{const c=planCalc(p);return
 function viewPlans(){
   const L=plansList().map(([id,p])=>[id,p,planCalc(p)]).sort((a,b)=>a[2].due-b[2].due);
   return`<div class="card"><div class="row" style="align-items:center"><b style="flex:1">🎯 Обязательные платежи</b><button class="btn sm" style="width:auto" onclick="planAdd()">+ Добавить</button></div>
-  ${L.length?`<div class="muted" style="margin:6px 0">Откладывать каждую неделю: <b class="bad">${money(planWeekTotal())}</b></div>`+L.map(([id,p,c])=>{
+  ${L.length?`<div class="muted" style="margin:6px 0">Откладывать каждую неделю: <b class="bad">${money(planWeekTotal())}</b></div><div class="muted" style="margin:0 0 6px">Всего отложено: <b class="ok">${money(L.reduce((a,x)=>a+x[2].saved,0))}</b> из ${money(L.reduce((a,x)=>a+(x[1].amount||0),0))}</div>`+L.map(([id,p,c])=>{
     const pct=p.amount>0?Math.min(100,Math.round(c.saved/p.amount*100)):0;
     return`<div class="tr"><div class="n"><b>${esc(p.name||'Платёж')}</b><span class="tg mid">${p.type==='once'?'единоразово':'каждый месяц'}</span></div>
     <div class="muted">${money(p.amount)} · до ${dm2(iso(c.due))} · ${c.late?'<span class="bad">просрочено на '+(-c.days)+' дн.</span>':'осталось '+c.days+' дн.'}</div>
