@@ -3266,37 +3266,86 @@ function barcodeFoundCardHtml(p){
   </div>`;
 }
 
+// ---- автозаполнение по штрихкоду ----
+// сеть с ограничением времени: зависший сервис не должен блокировать поиск
+async function fetchT(url,opt,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||7000);
+  try{return await fetch(url,Object.assign({},opt||{},{signal:c.signal}))}finally{clearTimeout(t)}
+}
+// один и тот же товар сканер может прочитать как EAN-13, UPC-A (12) или GTIN-14: пробуем все варианты
+function gtinVariants(code){
+  const d=String(code||'').replace(/\D/g,'');if(!d)return [];
+  const set=[d];
+  if(d.length===12)set.push('0'+d);
+  if(d.length===13&&d[0]==='0')set.push(d.slice(1));
+  if(d.length===14&&d[0]==='0'){set.push(d.slice(1));if(d[1]==='0')set.push(d.slice(2))}
+  return [...new Set(set)];
+}
+// короткое название: объём/вес/жирность не в названии, а отдельно
+function cleanProdName(name,qty){
+  let n=String(name||'').replace(/\s+/g,' ').trim();
+  if(qty){const q=String(qty).trim();if(q&&n.toLowerCase().endsWith(q.toLowerCase()))n=n.slice(0,-q.length).replace(/[\s,;-]+$/,'')}
+  return n;
+}
+const OPEN_DBS=['world.openfoodfacts.org','world.openbeautyfacts.org','world.openproductsfacts.org','world.openpetfoodfacts.org'];
+async function openDbLookup(host,code,st){
+  try{
+    const r=await fetchT('https://'+host+'/api/v2/product/'+code+'.json?fields=code,product_name,product_name_ru,generic_name,brands,quantity,image_front_url,image_url',{},7000);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json();st.ok.push(host);
+    const p=j&&j.status===1&&j.product;if(!p)return null;
+    const raw=p.product_name_ru||p.product_name||p.generic_name||'';
+    if(!raw)return null;
+    const brand=(p.brands||'').split(',')[0].trim(),weight=(p.quantity||'').trim();
+    return{name:cleanProdName(raw,weight),brand,weight,info:'',imageUrl:p.image_front_url||p.image_url||null,source:host.split('.')[1]};
+  }catch(e){st.fail.push(host);return null}
+}
+async function upcItemDbLookup(code,st){
+  try{
+    const r=await fetchT('https://api.upcitemdb.com/prod/trial/lookup?upc='+code,{},7000);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json();st.ok.push('upcitemdb');
+    const it=j&&j.items&&j.items[0];if(!it||!it.title)return null;
+    return{name:cleanProdName(it.title,it.size),brand:it.brand||'',weight:it.size||'',info:'',imageUrl:(it.images&&it.images[0])||null,source:'upcitemdb'};
+  }catch(e){st.fail.push('upcitemdb');return null}
+}
+async function oldServiceLookup(code,st){
+  try{
+    const r=await fetchT(BARCODE_LOOKUP_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({barcode:code})},6000);
+    const data=await r.json();st.ok.push('service');
+    if(data&&data.name)return{name:data.name,brand:data.brand||'',weight:data.weight||data.unit||'',info:'',imageUrl:data.imageUrl||null,source:'service'};
+  }catch(e){st.fail.push('service')}
+  return null;
+}
 async function lookupBarcodeExternal(barcode){
+  const st=window._lookupStatus={ok:[],fail:[],ai:''};
+  const vars=gtinVariants(barcode);
+  const save=(d,src)=>{
+    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',imageUrl:d.imageUrl||null,updatedAt:Date.now(),source:src||d.source||''};
+    vars.forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),c).catch(()=>{}));
+    return c;
+  };
   // 1. кэш в своей базе (быстро и бесплатно при повторном сканировании)
-  try{
-    const snap=await window._get(window._ref(window._db,'barcodeCache/'+barcode));
-    if(snap.exists())return {...snap.val(),fromCache:true};
-  }catch(e){}
-  // 2. внешний сервис (Open Food Facts + сторонний lookup)
-  try{
-    const r=await fetch(BARCODE_LOOKUP_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({barcode})});
-    const data=await r.json();
-    if(data&&data.name){
-      const cacheData={name:data.name,brand:data.brand||'',weight:data.weight||data.unit||'',imageUrl:data.imageUrl||null,updatedAt:Date.now()};
-      window._set(window._ref(window._db,'barcodeCache/'+barcode),cacheData).catch(()=>{});
-      return cacheData;
-    }
-  }catch(e){}
-  // 3. ИИ (Claude) ищет товар по штрихкоду в интернете — название, вес, фото
-  const aiData=await aiLookupBarcode(barcode);
-  if(aiData){
-    const cacheData={name:aiData.name,brand:aiData.brand||'',weight:aiData.weight||'',imageUrl:aiData.imageUrl||null,updatedAt:Date.now(),source:'ai'};
-    window._set(window._ref(window._db,'barcodeCache/'+barcode),cacheData).catch(()=>{});
-    return cacheData;
+  for(const v of vars){
+    try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name)return {...snap.val(),fromCache:true}}catch(e){}
   }
+  // 2. открытые базы товаров — все сразу, берём первый найденный результат
+  const jobs=[];
+  vars.forEach(v=>{OPEN_DBS.forEach(h=>jobs.push(openDbLookup(h,v,st)));jobs.push(upcItemDbLookup(v,st))});
+  jobs.push(oldServiceLookup(vars[0]||barcode,st));
+  const found=(await Promise.all(jobs)).find(x=>x&&x.name);
+  if(found)return save(found);
+  // 3. ИИ ищет товар по штрихкоду в интернете: название, бренд, объём, цвет/вкус, фото
+  const ai=await aiLookupBarcode(vars[vars.length-1]||barcode,st);
+  if(ai)return save(ai,'ai');
   return null;
 }
 
-// ИИ-поиск товара по штрихкоду через интернет (название, вес, фото упаковки)
-async function aiLookupBarcode(barcode){
-  if(!AI_URL)return null;
+// ИИ-поиск товара по штрихкоду через интернет
+async function aiLookupBarcode(barcode,st){
+  if(!AI_URL){if(st)st.ai='нет адреса ИИ';return null}
   try{
-    const resp=await fetch(AI_URL,{
+    const resp=await fetchT(AI_URL,{
       method:'POST',
       headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},
       body:JSON.stringify({
@@ -3305,23 +3354,28 @@ async function aiLookupBarcode(barcode){
         tools:[{type:'web_search_20250305',name:'web_search'}],
         messages:[{
           role:'user',
-          content:`Найди в интернете товар по штрихкоду (EAN/UPC) ${barcode}. Проверь такие источники как Open Food Facts, upcitemdb, barcode-list, официальные сайты производителей, маркетплейсы (Kaspi.kz, Wildberries, Ozon и т.п.).
-Мне нужны: точное название товара, бренд, вес/объём упаковки и прямая ссылка на изображение упаковки товара (URL картинки jpg/png/webp).
-Ответь ТОЛЬКО JSON без markdown и без пояснений, в таком формате:
-{"name":"...","brand":"...","weight":"...","imageUrl":"прямая ссылка на картинку или null"}
-Если не смог найти товар — верни {"name":null}`
+          content:`Найди в интернете товар по штрихкоду (EAN/UPC) ${barcode}. Проверь Open Food Facts, upcitemdb, barcode-list, goods.ru, korzinka.kz, magnum.kz, официальные сайты производителей, Kaspi.kz, Wildberries, Ozon. Если нашёл несколько совпадений, выбирай то, где штрихкод указан явно.
+Ответь ТОЛЬКО JSON без markdown и пояснений:
+{"name":"короткое название товара БЕЗ объёма, веса, жирности и вкуса (например: Йогурт Растишка)","brand":"бренд","weight":"объём или вес с единицей (например: 1 л, 450 г)","info":"цвет, вкус, жирность и т.п. через запятую (например: клубника, 3,2%) или пустая строка","imageUrl":"прямая ссылка на фото упаковки (jpg/png/webp) или null"}
+Если штрихкод в источниках не подтверждён, не угадывай. Верни {"name":null}`
         }]
       })
-    });
+    },25000);
     const data=await resp.json();if(data.error)throw new Error(typeof data.error==='string'?data.error:(data.error.message||'ошибка ИИ'));
     const textBlock=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
     const clean=textBlock.replace(/```json|```/g,'').trim();
     const jsonMatch=clean.match(/\{[\s\S]*\}/);
-    if(!jsonMatch)return null;
+    if(!jsonMatch){if(st)st.ai='ИИ не нашёл';return null}
     const parsed=JSON.parse(jsonMatch[0]);
-    if(!parsed.name)return null;
-    return {name:parsed.name,brand:parsed.brand||'',weight:parsed.weight||'',imageUrl:parsed.imageUrl||null};
-  }catch(e){console.log('aiLookupBarcode error:',e);return null;}
+    if(!parsed.name){if(st)st.ai='ИИ не нашёл';return null}
+    return {name:cleanProdName(parsed.name,parsed.weight),brand:parsed.brand||'',weight:parsed.weight||'',info:parsed.info||'',imageUrl:parsed.imageUrl||null};
+  }catch(e){console.log('aiLookupBarcode error:',e);if(st)st.ai='ИИ недоступен: '+(e&&e.message||e);return null;}
+}
+// причина «не найден»: сервисы не ответили или товара правда нет
+function lookupWhy(){
+  const st=window._lookupStatus||{ok:[],fail:[],ai:''};
+  if(!st.ok.length)return 'Базы товаров не ответили (проверьте интернет). '+(st.ai||'');
+  return 'Открытые базы ответили, но такого штрихкода в них нет. '+(st.ai||'');
 }
 
 async function showBarcodeLookupResult(barcode){
@@ -3338,14 +3392,14 @@ async function showBarcodeLookupResult(barcode){
       <div class="bc-card-imgwrap">${img}</div>
       <div class="bc-card-body">
         <div class="bc-card-name">${data.name}</div>
-        <div class="bc-card-sub">${data.brand?data.brand+' · ':''}${data.weight||''}</div>
+        <div class="bc-card-sub">${[data.brand,data.weight,data.info].filter(Boolean).join(' · ')}</div>
         <div class="bc-card-sub">Штрихкод: ${barcode}${data.source==='ai'?' · найдено через ИИ':''}</div>
         <button class="save-btn" style="margin-top:14px" onclick="applyPendingBarcodeLookup()">➕ Добавить в каталог</button>
       </div>
     </div>`;
   }else{
     document.getElementById('bc-result-title').textContent='Товар не найден';
-    body.innerHTML=`<div class="bc-res-sub">Штрихкод ${barcode} не найден ни в вашей базе, ни во внешних источниках, ни через ИИ-поиск.</div><button class="save-btn" style="margin-top:12px" onclick="applyPendingBarcodeLookup()">➕ Добавить вручную</button>`;
+    body.innerHTML=`<div class="bc-res-sub">Штрихкод ${barcode} не найден. ${lookupWhy()}</div><button class="save-btn" style="margin-top:12px" onclick="applyPendingBarcodeLookup()">➕ Добавить вручную</button>`;
   }
 }
 function closeBarcodeResultModal(){document.getElementById('bc-result-modal').classList.remove('open');}
@@ -3361,9 +3415,9 @@ async function fillFormFromBarcodeLookup(barcode){
   const data=await lookupBarcodeExternal(barcode);
   if(data&&data.name){
     fillFormWithLookup(barcode,data);
-    showToast('✅ Заполнено — укажите цену');
+    showToast('✅ Заполнено — укажите цену и количество');
   }else{
-    showToast('Не найден нигде — заполните вручную');
+    showToast('Не найден. '+lookupWhy());
   }
 }
 function fillFormWithLookup(barcode,data){
@@ -3375,6 +3429,7 @@ function fillFormWithLookup(barcode,data){
   renderBarcodeRows();
   if(data.name)document.getElementById('f-name').value=data.name;
   if(data.weight)document.getElementById('f-weight').value=data.weight;
+  if(data.info&&!document.getElementById('f-info').value)document.getElementById('f-info').value=data.info;
   if(data.imageUrl){
     selFile=null;pendingLookupImageUrl=data.imageUrl;
     const img=document.getElementById('preview-img');img.src=data.imageUrl;img.style.display='block';
