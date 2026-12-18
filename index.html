@@ -454,6 +454,9 @@ body{background:var(--t-bg);color:var(--t-txt)}
 .ic-bcrow{display:flex;gap:8px;align-items:center}
 .ic-bcrow .inv-in{flex:1;margin-bottom:2px}
 .ic-plus{width:46px;height:44px;border-radius:12px;border:2px solid #6b5a1a;background:#e8c547;color:#1a1a2e;font-size:22px;font-weight:900;cursor:pointer;flex-shrink:0}
+.ic-cam{width:46px;height:44px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-size:20px;cursor:pointer;flex-shrink:0}
+.ic-del{width:46px;height:44px;border-radius:12px;border:2px solid #6b2a24;background:#3a1a17;color:#ff9a90;font-size:20px;font-weight:900;cursor:pointer;flex-shrink:0}
+.ic-save1{width:100%;margin:6px 0;padding:10px;border-radius:12px;border:2px solid #6b5a1a;background:#3a3016;color:#f5c542;font-size:14px;font-weight:900;cursor:pointer}
 .ic-vn{font-size:12px;font-weight:800;color:var(--t-mut);margin:6px 0 2px}
 .ic-mini{margin-left:6px;padding:2px 8px;border-radius:8px;border:1.5px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-size:11px;font-weight:800;cursor:pointer}
 .ic-photo{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed #6b5a1a;border-radius:12px;padding:12px;margin-top:6px;color:#e6c25a;font-weight:800;cursor:pointer;font-size:14px}
@@ -3270,6 +3273,7 @@ function productHasBarcode(p,barcode){
 }
 
 async function onBarcodeDetected(barcode){
+  if(barcodeScanMode==='inv'){closeBarcodeScanner();invOnScanned(barcode);return;}
   const localHit=Object.entries(window._products).find(([id,p])=>productHasBarcode(p,barcode));
   const modeAtDetect=barcodeScanMode,rowAtDetect=pendingBarcodeRowId;
   closeBarcodeScanner();
@@ -3863,10 +3867,10 @@ function invFileB64(f){
     r.readAsDataURL(f);
   });
 }
-function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+(p.weight?' | '+p.weight:'')).join('\n');}
+function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+' | '+(p.weight||'')+' | '+(p.info||'')+' | '+(p.cost!=null?p.cost:'')).join('\n');}
 async function invAnalyze(b64){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты; match_id ставь только при уверенном совпадении (тот же вид товара, бренд и вес). Сегодня '+getTodayStr()+'.';
-  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Каталог магазина (ID | название | вес):\n'+invCatalogLines()}]}]})});
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты; match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
+  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Каталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}]}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
   const txt=(j.content&&j.content[0]&&j.content[0].text)||'';
@@ -4107,10 +4111,37 @@ function invPrevCost(id,p){
   return best?best.c:null;
 }
 function invCategoryLines(){return Object.entries(window._categories||{}).map(([id,c])=>id+' | '+(c.parentId&&window._categories[c.parentId]?window._categories[c.parentId].name+' > ':'')+c.name).join('\n')||'(категорий пока нет)';}
-function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+(p.weight?' | '+p.weight:'')).join('\n');}
+function invCatalogLines(){return Object.entries(window._products||{}).slice(0,400).map(([id,p])=>id+' | '+p.name+' | '+(p.weight||'')+' | '+(p.info||'')+' | '+(p.cost!=null?p.cost:'')).join('\n');}
+// ---- поиск уже существующего товара без штрихкода: название, жирность, объём, цвет/вкус, цена ----
+function invNormTxt(t){return String(t||'').toLowerCase().replace(/ё/g,'е').replace(/["«»'`.,;:()\/\\-]/g,' ').replace(/(\d)\s*,\s*(\d)/g,'$1.$2').replace(/\s+/g,' ').trim();}
+function invTokens(t){return invNormTxt(t).split(' ').filter(w=>w&&w.length>1&&!/^(шт|уп|пакет|бутылка|пэт|пластик|тфа)$/.test(w));}
+function invFat(t){const m=String(t||'').replace(',','.').match(/(\d+(?:\.\d+)?)\s*%/);return m?parseFloat(m[1]):null;}
+function invVol(t){const m=String(t||'').toLowerCase().replace(',','.').match(/(\d+(?:\.\d+)?)\s*(мл|гр|кг|л|г|ml|kg|l|g)(?![а-яa-z])/);if(!m)return null;let v=parseFloat(m[1]);const u=m[2];if(u==='л'||u==='l'||u==='кг'||u==='kg')v*=1000;return v;}
+function invFuzzyFind(it){
+  const prods=window._products||{};
+  const full=[it.fullName,it.name,it.info,it.weight].filter(Boolean).join(' ');
+  const A=new Set(invTokens(full)),fatA=invFat(full),volA=invVol(it.weight)||invVol(full);
+  if(A.size<2)return '';
+  let best='',bs=0,second=0;
+  for(const [id,p] of Object.entries(prods)){
+    const pt=[p.name,p.info,p.weight].filter(Boolean).join(' ');
+    const B=new Set(invTokens(pt));if(!B.size)continue;
+    const fatB=invFat(pt),volB=invVol(p.weight)||invVol(pt);
+    if(fatA!=null&&fatB!=null&&fatA!==fatB)continue;      // другая жирность = другой товар
+    if(volA!=null&&volB!=null&&Math.abs(volA-volB)>1)continue; // другой объём/вес
+    let inter=0;A.forEach(w=>{if(B.has(w))inter++;});
+    let sc=inter/Math.max(A.size,B.size);
+    // название каталога почти целиком внутри названия накладной
+    let nB=invTokens(p.name),cov=nB.length?nB.filter(w=>A.has(w)).length/nB.length:0;
+    sc=Math.max(sc,cov*0.9);
+    if(it.price!=null&&p.cost!=null&&Number(p.cost)>0){const dr=Math.abs(it.price-p.cost)/p.cost;if(dr<=0.15)sc+=0.05;else if(dr>0.6)sc-=0.15;}
+    if(sc>bs){second=bs;bs=sc;best=id;}else if(sc>second)second=sc;
+  }
+  return(bs>=0.8&&bs-second>=0.1)?best:'';
+}
 async function invAnalyze(b64s){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"КОРОТКОЕ название: только вид товара и бренд/марка в кавычках, БЕЗ веса, объёма, жирности, фасовки, упаковки и цвета/вкуса. Пример: вместо Творог зернистый \"Продукты Наших Ферм\" - 0,6% жир. ПАКЕТ 300г пиши Творог зернистый \"Продукты Наших Ферм\"","info":"доп. информация из полного названия: цвет, вкус, жирность, тип упаковки и т.п. кратко через запятую (вес и объём сюда не писать, они в weight), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь только при уверенном совпадении (тот же вид товара, бренд и вес). Сегодня '+getTodayStr()+'.';
-  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес):\n'+invCatalogLines()}])}]})});
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"КОРОТКОЕ название: только вид товара и бренд/марка в кавычках, БЕЗ веса, объёма, жирности, фасовки, упаковки и цвета/вкуса. Пример: вместо Творог зернистый \"Продукты Наших Ферм\" - 0,6% жир. ПАКЕТ 300г пиши Творог зернистый \"Продукты Наших Ферм\"","info":"доп. информация из полного названия: цвет, вкус, жирность, тип упаковки и т.п. кратко через запятую (вес и объём сюда не писать, они в weight), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
+  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}])}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
   const txt=(j.content&&j.content[0]&&j.content[0].text)||'';
@@ -4126,6 +4157,7 @@ async function invAnalyze(b64s){
     let matchId='',matchedBy='';
     if(barcode){matchId=invFindByBarcode(barcode);if(matchId)matchedBy='barcode';}
     if(!matchId&&it.match_id&&prods[it.match_id]){matchId=it.match_id;matchedBy='name';}
+    if(!matchId){const fz=invFuzzyFind({fullName:String(it.name||''),name:String(it.short_name||''),info:it.info||'',weight:it.weight||'',price});if(fz){matchId=fz;matchedBy='name';}}
     const cats=window._categories||{};let catId='',newCat='';
     if(it.category_id&&cats[it.category_id])catId=it.category_id;
     else if(it.new_category){const nm=String(it.new_category).trim(),ex=Object.entries(cats).find(([,c])=>(c.name||'').trim().toLowerCase()===nm.toLowerCase());if(ex)catId=ex[0];else newCat=nm;}
@@ -4297,6 +4329,76 @@ function invAddNew(i,v){invEach(i,it=>{it.addNew=v;});invRenderRows();}
 function invSplit(i){invData.items[i].solo=true;invRenderRows();}
 function invAddBc(i){const it=invData.items[i];(it.extraBcs=it.extraBcs||[]).push('');invRenderRows();}
 function invExtraBc(i,j,v){invData.items[i].extraBcs[j]=invDigits(v);}
+function invDelBc(i,j){const it=invData.items[i];if(it.extraBcs){it.extraBcs.splice(j,1);}invRenderRows();}
+// камера телефона: j = -1 основной штрихкод, j>=0 доп. штрихкод
+let invScanTarget=null;
+function invScanCam(i,j){invScanTarget={i,j,d:invData};openBarcodeScanner('inv',null);}
+function invOnScanned(code){
+  const t=invScanTarget;invScanTarget=null;
+  if(!t||t.d!==invData)return;
+  if(t.j<0){invBarcodeEdit(t.i,code);}
+  else{
+    const ex=invFindByBarcode(code);
+    if(ex){showToast('Такой штрихкод уже есть в каталоге');}
+    else{invData.items[t.i].extraBcs[t.j]=invDigits(code);invRenderRows();}
+  }
+}
+// пистолет: скан + Enter в поле штрихкода = сразу сохранить товар в каталог
+function invBcKey(e,i){
+  if(e.key!=='Enter')return;e.preventDefault();
+  const v=invDigits(e.target.value);if(!v)return;
+  invBarcodeEdit(i,v);
+  const it=invData.items[i];
+  if(it.matchId){showToast('Этот штрихкод уже в каталоге');return;}
+  invSaveOne(i);
+}
+async function invEnsureCat(lead){
+  if(lead.catId||!lead.newCat)return;
+  const nm=lead.newCat.trim(),key=nm.toLowerCase();
+  const ex=Object.entries(window._categories||{}).find(([,c])=>(c.name||'').trim().toLowerCase()===key);
+  if(ex){lead.catId=ex[0];}
+  else{const nr=window._push(window._ref(window._db,'categories'));await window._set(nr,{name:nm,emoji:'🗂️',imageUrl:null});lead.catId=nr.key;}
+  lead.newCat='';
+}
+async function invCreateProduct(g,company){
+  const d=invData,lead=g.items[0],ref=p=>window._ref(window._db,p);
+  await invEnsureCat(lead);
+  g.items.forEach(x=>{if(x!==lead){x.catId=lead.catId;x.newCat='';}});
+  let name=(g.n>1?invGName(g):lead.name).trim()||'Товар';
+  const ws=[...new Set(g.items.map(x=>x.weight||'').filter(Boolean))];
+  let weight=ws.length===1?ws[0]:'',img=lead.photoUrl||null;
+  if(g.n===1&&lead.useLookup&&lead.lookup){
+    const L=lead.lookup;
+    if(!lead.nameEdited&&!lead.fullName)name=(L.brand&&!String(L.name).toLowerCase().includes(String(L.brand).toLowerCase())?L.brand+' ':'')+L.name;
+    weight=L.weight||weight;
+    if(!img)img=L.imageUrl&&/^https?:\/\//.test(L.imageUrl)?L.imageUrl:null;
+  }
+  const bcs=[];
+  g.items.forEach(x=>{if(invBarcodeUsable(x)&&!bcs.includes(x.barcode))bcs.push(x.barcode);});
+  (lead.extraBcs||[]).forEach(v=>{v=invDigits(v);if(v&&!bcs.includes(v))bcs.push(v);});
+  const infos=[...new Set(g.items.map(x=>x.info||'').filter(Boolean))];
+  const data={name,weight,info:infos.join(' · '),supplier:company,cost:lead.price!=null?lead.price:null,price:invSaleOf(lead,d)||0,catId:lead.catId||d.catId||'',emoji:'📦',imageUrl:img,qty:Math.round(g.qty*1000)/1000,updatedAt:Date.now()};
+  if(bcs.length){const o={};bcs.forEach((v,k)=>{o['b'+k]=v;});data.barcodes=o;data.barcode=bcs[0];}
+  const nr=window._push(ref('products'));await window._set(nr,data);
+  g.items.forEach(x=>{x.newPid=nr.key;});
+  return {key:nr.key,hasBc:!!bcs.length,hasImg:!!img};
+}
+async function invSaveOne(i){
+  const d=invData,g=invGroups().find(x=>x.idx.includes(i));if(!g)return;
+  const lead=g.items[0];
+  if(lead.saved){showToast('Уже сохранён');return;}
+  if(lead.matchId){showToast('Товар уже есть в каталоге');return;}
+  if(!lead.addNew){showToast('Включите «Добавить в каталог»');return;}
+  if(!d.company.trim()){showToast('Сначала укажите поставщика');return;}
+  if(lead.saving)return;lead.saving=true;
+  try{
+    const r=await invCreateProduct(g,d.company.trim());
+    g.items.forEach(x=>{x.saved=true;});
+    showToast('✓ Сохранено в каталог');
+  }catch(e){showToast('Ошибка: '+e.message);}
+  lead.saving=false;
+  if(invData===d)invRenderRows();
+}
 async function invPhoto(i,inp){
   const f=inp.files&&inp.files[0];if(!f)return;showToast('⏳ Загружаю фото…');
   try{const url=await uploadCloudinary(f);invEach(i,it=>{it.photoUrl=url;});showToast('Фото добавлено ✓');invRenderRows();}
@@ -4307,7 +4409,7 @@ function invCard(g,gi){
   const p=lead.matchId&&g.n===1?(window._products||{})[lead.matchId]:null,sale=invSaleOf(lead,d);
   const name=g.n>1?invGName(g):lead.name;
   const unit=lead.unit||'шт';
-  let h='<div class="ic-card'+(isDone?' done':'')+'"><div class="ic-name">'+(gi+1)+'. '+esc2(name)+(g.n===1&&lead.weight?' · '+esc2(lead.weight):'')+(p?' <span class="ic-tag">✓ в каталоге</span>':'')+'</div>';
+  let h='<div class="ic-card'+(isDone?' done':'')+'"><div class="ic-name">'+(gi+1)+'. '+esc2(name)+(g.n===1&&lead.weight?' · '+esc2(lead.weight):'')+(p?' <span class="ic-tag">✓ в каталоге</span>':'')+(lead.saved?' <span class="ic-tag">✓ сохранён</span>':'')+'</div>';
   if(g.n>1)h+='<div class="ic-var">'+g.n+' вкуса/вида: '+g.items.map(x=>esc2(invVarName(x,g))+' '+fmt(x.qty||0)).join(' · ')+'</div>';
   h+='<div class="ic-row">'+
     '<div class="ic-cell"><small>пришло</small>'+(g.n===1?'<input type="number" inputmode="decimal" value="'+(lead.price!=null?lead.price:'')+'" onchange="invSetCost('+i0+',this.value)">':'<b>'+(lead.price!=null?fmt(lead.price):'?')+'</b>')+'</div>'+
@@ -4316,7 +4418,7 @@ function invCard(g,gi){
   h+='<div class="ic-btns"><button class="ic-b" onclick="invToggle('+i0+')">'+(isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(isDone?' on':'')+'" onclick="invDone('+i0+')">✓</button></div>';
   if(isOpen){
     h+='<div class="ic-panel">';
-    if(!p){
+    if(!p&&!lead.saved){
       const cats=Object.entries(window._categories||{}).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru')),cv=lead.catId||d.catId||'';
       h+='<div class="inv-lbl">Категория'+(lead.aiCat?' <span class="ic-tag">✨ ИИ</span>':'')+'</div><select class="inv-in" onchange="invSetCat('+i0+',this.value)"><option value="">— без категории —</option>'+(lead.newCat?'<option value="new:'+esc2(lead.newCat)+'" selected>✨ Новая: '+esc2(lead.newCat)+'</option>':'')+cats.map(([id,c])=>'<option value="'+esc2(id)+'" '+(id===cv&&!lead.newCat?'selected':'')+'>'+(c.parentId&&window._categories[c.parentId]?esc2(window._categories[c.parentId].name)+' › ':'')+esc2(c.name)+'</option>').join('')+'</select>';
       h+='<div class="inv-lbl">Доп. инф. (цвет, вкус, жирность…)</div><input class="inv-in" value="'+esc2(lead.info||'')+'" placeholder="Например: клубника, 3,2%" onchange="invSetInfo('+i0+',this.value)">';
@@ -4328,17 +4430,20 @@ function invCard(g,gi){
       if(invBarcodeUsable(lead)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(lead.barcode)))
         h+='<label class="inv-chk"><input type="checkbox" '+(lead.bindBarcode?'checked':'')+' onchange="invData.items['+i0+'].bindBarcode=this.checked"> Привязать штрихкод к этому товару</label>';
       if(sale!=null&&!p.variants&&sale!==p.price)h+='<label class="inv-chk"><input type="checkbox" '+(lead.updatePrice?'checked':'')+' onchange="invData.items['+i0+'].updatePrice=this.checked"> Обновить цену в каталоге на '+fmt(sale)+' ₸</label>';
+    }else if(lead.saved){
+      h+='<div class="inv-ok">✓ Сохранён в каталоге, остаток '+fmt(Math.round(g.qty*1000)/1000)+'. При подтверждении накладной повторно не добавится.</div>';
     }else{
       h+='<div class="inv-lbl">Штрихкод</div>';
       g.items.forEach((x,k)=>{
         const idx=g.idx[k];
         const st=!x.barcode?'<span class="inv-bc-no">на накладной не найден</span>':invBarcodeOk(x.barcode)?'<span class="inv-bc-ok">✓ корректный</span>':'<span class="inv-bc-bad">⚠️ проверьте цифры</span>';
         h+=(g.n>1?'<div class="ic-vn">'+esc2(invVarName(x,g))+' · '+fmt(x.qty||0)+' шт <button class="ic-mini" onclick="invSplit('+idx+')">↔ отдельно</button></div>':'')+
-          '<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Штрихкод" value="'+esc2(x.barcode)+'" onchange="invBarcodeEdit('+idx+',this.value)">'+(k===0?'<button class="ic-plus" title="Ещё штрихкод" onclick="invAddBc('+i0+')">+</button>':'')+'</div><div class="inv-bc">'+st+'</div>';
+          '<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Штрихкод" value="'+esc2(x.barcode)+'" onchange="invBarcodeEdit('+idx+',this.value)" onkeydown="invBcKey(event,'+idx+')"><button class="ic-cam" title="Камера" onclick="invScanCam('+idx+',-1)">📷</button>'+(k===0?'<button class="ic-plus" title="Ещё штрихкод" onclick="invAddBc('+i0+')">+</button>':'')+'</div><div class="inv-bc">'+st+'</div>';
       });
-      (lead.extraBcs||[]).forEach((v,j)=>{h+='<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Доп. штрихкод" value="'+esc2(v)+'" onchange="invExtraBc('+i0+','+j+',this.value)"></div>';});
+      (lead.extraBcs||[]).forEach((v,j)=>{h+='<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Доп. штрихкод" value="'+esc2(v)+'" onchange="invExtraBc('+i0+','+j+',this.value)"><button class="ic-cam" title="Камера" onclick="invScanCam('+i0+','+j+')">📷</button><button class="ic-del" title="Удалить" onclick="invDelBc('+i0+','+j+')">✕</button></div>';});
       if(g.n===1)h+='<div id="inv-lk-'+i0+'">'+invLookupHtml(i0)+'</div>';
       h+='<label class="inv-chk"><input type="checkbox" '+(lead.addNew?'checked':'')+' onchange="invAddNew('+i0+',this.checked)"> Добавить в каталог</label>';
+      if(lead.addNew)h+='<button class="ic-save1" onclick="invSaveOne('+i0+')">💾 Сохранить товар сразу</button>';
       h+='<div class="inv-lbl">Название</div><input class="inv-in" value="'+esc2(name)+'" onchange="invSetName('+i0+',this.value)">';
       h+='<label class="ic-photo">'+(lead.photoUrl?'<img src="'+esc2(lead.photoUrl)+'" alt="">':'')+'📷 '+(lead.photoUrl?'Изменить фото':'Добавить фото')+'<input type="file" accept="image/*" hidden onchange="invPhoto('+i0+',this)"></label>';
     }
@@ -4382,25 +4487,9 @@ async function invSave(){
   // 1) новые товары: одна карточка каталога на группу (одинаковая цена = один товар с несколькими штрихкодами)
   for(const g of gs){
     const lead=g.items[0];
-    if(lead.matchId||!lead.addNew)continue;
+    if(lead.matchId||!lead.addNew||lead.saved)continue;
     try{
-      let name=(g.n>1?invGName(g):lead.name).trim()||'Товар';
-      const ws=[...new Set(g.items.map(x=>x.weight||'').filter(Boolean))];
-      let weight=ws.length===1?ws[0]:'',img=lead.photoUrl||null;
-      if(g.n===1&&lead.useLookup&&lead.lookup){
-        const L=lead.lookup;
-        if(!lead.nameEdited&&!lead.fullName)name=(L.brand&&!String(L.name).toLowerCase().includes(String(L.brand).toLowerCase())?L.brand+' ':'')+L.name;
-        weight=L.weight||weight;
-        if(!img)img=L.imageUrl&&/^https?:\/\//.test(L.imageUrl)?L.imageUrl:null;
-      }
-      const bcs=[];
-      g.items.forEach(x=>{if(invBarcodeUsable(x)&&!bcs.includes(x.barcode))bcs.push(x.barcode);});
-      (lead.extraBcs||[]).forEach(v=>{v=invDigits(v);if(v&&!bcs.includes(v))bcs.push(v);});
-      const infos=[...new Set(g.items.map(x=>x.info||'').filter(Boolean))];
-      const data={name,weight,info:infos.join(' · '),supplier:company,cost:lead.price!=null?lead.price:null,price:invSaleOf(lead,d)||0,catId:lead.catId||d.catId||'',emoji:'📦',imageUrl:img,qty:Math.round(g.qty*1000)/1000,updatedAt:Date.now()};
-      if(bcs.length){const o={};bcs.forEach((v,k)=>{o['b'+k]=v;});data.barcodes=o;data.barcode=bcs[0];withBc++;}
-      const nr=window._push(ref('products'));await window._set(nr,data);
-      g.items.forEach(x=>{x.newPid=nr.key;});added++;if(img)withImg++;
+      const rr=await invCreateProduct(g,company);added++;if(rr.hasBc)withBc++;if(rr.hasImg)withImg++;
     }catch(e){bad.push('товар «'+lead.name+'»: '+e.message);}
   }
   if(added)ok.push('Добавлено в каталог: '+added+(withBc?' (со штрихкодом: '+withBc+')':'')+(withImg?', с фото: '+withImg:''));
