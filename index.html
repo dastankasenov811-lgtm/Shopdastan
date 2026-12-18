@@ -4139,6 +4139,35 @@ function invFuzzyFind(it){
   }
   return(bs>=0.8&&bs-second>=0.1)?best:'';
 }
+// похожие товары из каталога для позиции накладной: штрихкод, название, жирность, объём, цвет/вкус, цена
+function invCandidates(it,max){
+  const prods=window._products||{};
+  const out=[];
+  const bn=invNormBc(it.barcode);
+  const full=[it.fullName,it.name,it.info,it.weight].filter(Boolean).join(' ');
+  const A=new Set(invTokens(full)),fatA=invFat(full),volA=invVol(it.weight)||invVol(full);
+  const infoA=new Set(invTokens(it.info||''));
+  for(const [id,p] of Object.entries(prods)){
+    if(bn&&invBcOf(p).some(x=>invNormBc(x)===bn)){out.push({id,sc:9,why:'штрихкод'});continue;}
+    const pt=[p.name,p.info,p.weight].filter(Boolean).join(' ');
+    const B=new Set(invTokens(pt));if(!B.size||!A.size)continue;
+    const fatB=invFat(pt),volB=invVol(p.weight)||invVol(pt);
+    if(fatA!=null&&fatB!=null&&fatA!==fatB)continue;
+    if(volA!=null&&volB!=null&&Math.abs(volA-volB)>1)continue;
+    let inter=0;A.forEach(w=>{if(B.has(w))inter++;});
+    let sc=inter/Math.max(A.size,B.size);
+    const nB=invTokens(p.name),cov=nB.length?nB.filter(w=>A.has(w)).length/nB.length:0;
+    sc=Math.max(sc,cov*0.9);
+    const infoB=new Set(invTokens(p.info||''));
+    if(infoA.size&&infoB.size){let k=0;infoA.forEach(w=>{if(infoB.has(w))k++;});if(k)sc+=0.1*k/Math.max(infoA.size,infoB.size);}
+    if(fatA!=null&&fatA===fatB)sc+=0.05;
+    if(volA!=null&&volA===volB)sc+=0.05;
+    if(it.price!=null){const c=invPrevCost(id,p);if(c){const dr=Math.abs(it.price-c)/c;if(dr<=0.15)sc+=0.08;else if(dr>0.6)sc-=0.15;}}
+    if(sc>=0.4)out.push({id,sc,why:'название'});
+  }
+  out.sort((a,b)=>b.sc-a.sc);
+  return out.slice(0,max||3);
+}
 async function invAnalyze(b64s){
   const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"КОРОТКОЕ название: только вид товара и бренд/марка в кавычках, БЕЗ веса, объёма, жирности, фасовки, упаковки и цвета/вкуса. Пример: вместо Творог зернистый \"Продукты Наших Ферм\" - 0,6% жир. ПАКЕТ 300г пиши Творог зернистый \"Продукты Наших Ферм\"","info":"доп. информация из полного названия: цвет, вкус, жирность, тип упаковки и т.п. кратко через запятую (вес и объём сюда не писать, они в weight), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
   const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}])}]})});
@@ -4221,40 +4250,22 @@ function invAsk(calc){
   if(m){m.html=null;m.content=calc?'Считаю цены с наценкой '+d.markup+'%. Проверьте список и подтвердите.':'Открываю список без наценки. Проверьте и подтвердите.';}
   invPending=null;aiRender();invOpen(d);
 }
-function invOpen(d){invData=d;invRenderAll();document.getElementById('inv-overlay').classList.add('open');setTimeout(invEnrich,50);}
+function invOpen(d){invData=d;invRenderAll();document.getElementById('inv-overlay').classList.add('open');}
 function closeInv(){document.getElementById('inv-overlay').classList.remove('open');}
 
-// ---- поиск новых товаров по штрихкоду в интернете (тот же механизм, что при сканировании) ----
+// ---- поиск среди товаров каталога (не в интернете) ----
 function invLookupHtml(i){
   const it=invData.items[i];
-  if(it.matchId||!invBarcodeOk(it.barcode))return '';
-  if(it.lookupState==='loading')return '<div class="inv-lk">🔎 Ищу в интернете по штрихкоду…</div>';
-  if(it.lookupState==='done'&&it.lookup){
-    const L=it.lookup;
-    return '<div class="inv-lk inv-lk-ok">'+(L.imageUrl&&/^https?:\/\//.test(L.imageUrl)?'<img src="'+esc2(L.imageUrl)+'" alt="" onerror="this.style.display=\'none\'">':'')+'<div>🌐 Найдено: <b>'+esc2(L.name)+'</b>'+(L.brand?' · '+esc2(L.brand):'')+(L.weight?' · '+esc2(L.weight):'')+
-      '<label class="inv-chk"><input type="checkbox" '+(it.useLookup?'checked':'')+' onchange="invData.items['+i+'].useLookup=this.checked"> Взять название, вес и фото отсюда</label></div></div>';
-  }
-  if(it.lookupState==='none')return '<div class="inv-lk">Не нашёл в интернете — добавлю по данным накладной. <button class="inv-mini" onclick="invLookupOne('+i+')">Повторить</button></div>';
-  return '<button class="inv-mini" onclick="invLookupOne('+i+')">🔎 Найти по штрихкоду</button>';
+  if(!it||it.matchId)return '';
+  const c=invCandidates(it,3);
+  if(!c.length)return '<div class="inv-lk">В каталоге такого нет — добавлю как новый товар.</div>';
+  return '<div class="inv-lk" style="flex-direction:column;align-items:stretch;gap:6px"><div>Похоже на товар из каталога:</div>'+c.map(x=>{
+    const p=window._products[x.id]||{};
+    return '<div class="inv-lk inv-lk-ok" style="margin:0;justify-content:space-between;align-items:center"><div><b>'+esc2(p.name||'')+'</b>'+[p.weight,p.info].filter(Boolean).map(v=>' · '+esc2(v)).join('')+(p.price!=null&&p.price!==''?' · '+esc2(String(p.price))+' ₸':'')+'</div><button class="inv-mini" onclick="invMatch('+i+',\''+esc2(x.id)+'\')">Это он</button></div>';
+  }).join('')+'</div>';
 }
 function invRefreshLookup(i){const el=document.getElementById('inv-lk-'+i);if(el)el.innerHTML=invLookupHtml(i);}
-async function invLookupOne(i){
-  const d=invData,it=d.items[i];if(!it||!invBarcodeOk(it.barcode))return;
-  it.lookupState='loading';invRefreshLookup(i);
-  let r=null;try{r=await lookupBarcodeExternal(invDigits(it.barcode));}catch(e){}
-  if(invData!==d)return;
-  it.lookup=r&&r.name?r:null;it.lookupState=it.lookup?'done':'none';invRefreshLookup(i);
-}
-async function invEnrich(){
-  const d=invData;if(!d)return;
-  const todo=d.items.map((it,i)=>[it,i]).filter(([it])=>!it.matchId&&it.addNew&&invBarcodeOk(it.barcode)&&!it.lookupState).slice(0,12);
-  todo.forEach(([it,i])=>{it.lookupState='loading';invRefreshLookup(i);});
-  for(const [it,i] of todo){
-    let r=null;try{r=await lookupBarcodeExternal(invDigits(it.barcode));}catch(e){}
-    if(invData!==d)return;
-    it.lookup=r&&r.name?r:null;it.lookupState=it.lookup?'done':'none';invRefreshLookup(i);
-  }
-}
+function invEnrich(){}
 
 function invOptions(){
   return Object.entries(window._products||{}).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru'))
@@ -4273,7 +4284,6 @@ function invBarcodeEdit(i,v){
   const f=invFindByBarcode(it.barcode);
   if(f){it.matchId=f;it.matchedBy='barcode';}
   invRenderRows();
-  if(!it.matchId&&invBarcodeOk(it.barcode))invLookupOne(i);
 }
 function invRenderAll(){
   const d=invData;
