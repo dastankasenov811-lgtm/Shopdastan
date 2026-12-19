@@ -392,7 +392,7 @@ async function send(rec){
   const minus=()=>rec.items.forEach(x=>{if(P[x.productId])u['products/'+x.productId+'/qty']=increment(-x.qty)});
   if(rec.kind==='sale'){
     if((await get(R('sales/'+rec.id))).exists())return;
-    u['fin/tx/'+rec.id]={type:'income',branch:await branch(),cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,cogs:rec.cogs,note:rec.note,ts:rec.ts};
+    u['fin/tx/'+rec.id]={type:'income',branch:await branch(),cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,cogs:rec.cogs,note:rec.note,ts:rec.ts,src:'kassa'};
     u['sales/'+rec.id]={date:rec.date,ts:rec.ts,total:rec.total,items:rec.items};
     minus();
   }else if(rec.kind==='self'){

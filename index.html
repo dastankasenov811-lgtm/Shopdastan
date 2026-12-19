@@ -1961,8 +1961,8 @@ function scrHist(){
   const to=hTo||daysAgo(0),from=hFrom||daysAgo(29),a=from<to?from:to,b=from<to?to:from;
   const isSelf=w=>w.reason==='Для себя';
   let l=[];
-  if(['all','income','sales','expense'].includes(hType))
-    allTx().filter(t=>t.date>=a&&t.date<=b&&(branchF==='all'||t.branch===branchF)&&(hType==='all'||(hType==='sales'?(t.type==='income'&&t.cat==='Продажа товара'):t.type===hType))).forEach(t=>l.push({k:'tx',t,date:t.date,ts:t.ts||0}));
+  if(['all','income','sales','kassa','expense'].includes(hType))
+    allTx().filter(t=>t.date>=a&&t.date<=b&&(branchF==='all'||t.branch===branchF)&&(hType==='all'||(hType==='sales'?(t.type==='income'&&t.cat==='Продажа товара'):hType==='kassa'?t.src==='kassa':t.type===hType))).forEach(t=>l.push({k:'tx',t,date:t.date,ts:t.ts||0}));
   if(['all','self','loss'].includes(hType))
     ent(S.writeoffs).filter(([,w])=>w.date>=a&&w.date<=b&&(hType==='all'||(hType==='self')===isSelf(w))).forEach(([id,w])=>l.push({k:'wo',id,w,date:w.date,ts:w.ts||0}));
   l.sort((x,y)=>y.date.localeCompare(x.date)||y.ts-x.ts);
@@ -1972,14 +1972,14 @@ function scrHist(){
     if(x.k==='wo'){const w=x.w,self=isSelf(w);
       return `<div class="item"><div class="m"><div><b>${esc(w.name||'Товар')}</b> · ${self?'для себя':esc(w.reason||'убыток')}</div><div class="muted">${dmS(w.date)}${hm(w.ts)} · ${w.qty} шт × ${w.cost?money(w.cost):'нет закупочной цены'}</div></div><div style="text-align:right;white-space:nowrap"><b class="bad">−${money(w.loss||0)}</b><button class="chip" style="margin-left:8px" onclick="event.stopPropagation();woDel('${x.id}')">🗑</button></div></div>`}
     const t=x.t;
-    return `<div class="item" onclick="txForm('${t.id}')"><div class="m"><div><b>${esc(t.cat||'')}</b></div><div class="muted">${dmS(t.date)}${hm(t.ts)} · ${esc(bname(t.branch))}${t.note?' · '+esc(String(t.note).split('\n')[0]):''}</div></div><div style="text-align:right;white-space:nowrap"><b class="${t.type==='income'?'gold':''}">${t.type==='income'?'+':'−'}${money(Math.abs(t.base))}</b><button class="chip" style="margin-left:8px" onclick="event.stopPropagation();hDel('${t.id}')">🗑</button></div></div>`};
-  const addBtn=hType==='sales'?`<button class="btn full" onclick="txForm(null,{type:'income',cat:'Продажа товара'})">＋ Добавить продажу</button>`
+    return `<div class="item" onclick="txForm('${t.id}')"><div class="m"><div><b>${esc(t.cat||'')}</b></div><div class="muted">${dmS(t.date)}${hm(t.ts)} · ${t.src==='kassa'?'📟 касса · ':''}${esc(bname(t.branch))}${t.note?' · '+esc(String(t.note).split('\n')[0]):''}</div></div><div style="text-align:right;white-space:nowrap"><b class="${t.type==='income'?'gold':''}">${t.type==='income'?'+':'−'}${money(Math.abs(t.base))}</b><button class="chip" style="margin-left:8px" onclick="event.stopPropagation();hDel('${t.id}')">🗑</button></div></div>`};
+  const addBtn=hType==='kassa'?'':hType==='sales'?`<button class="btn full" onclick="txForm(null,{type:'income',cat:'Продажа товара'})">＋ Добавить продажу</button>`
     :hType==='self'?`<button class="btn full" onclick="woForm('self')">＋ Добавить «Для себя»</button>`
     :hType==='loss'?`<button class="btn full" onclick="woForm('loss')">＋ Добавить убыток</button>`
     :hType==='expense'?`<button class="btn full" onclick="txForm(null,{type:'expense'})">＋ Добавить расход</button>`
     :`<div class="row"><button class="btn ghost sm" onclick="txForm(null,{type:'income',cat:'Продажа товара'})">＋ Продажа</button><button class="btn ghost sm" onclick="woForm('self')">＋ Для себя</button></div><div class="row" style="margin-top:6px"><button class="btn ghost sm" onclick="woForm('loss')">＋ Убыток</button><button class="btn ghost sm" onclick="txForm(null,{type:'expense'})">＋ Расход</button></div>`;
   return`<button class="nv-back" onclick="setRv('sum')">‹ Главная</button><h2 class="nv-title">История</h2>`+
-  chips([['all','Все'],['sales','Продажи'],['self','Для себя'],['loss','Убыток'],['expense','Расход']],hType,'setHType')+
+  chips([['all','Все'],['sales','Продажи'],['kassa','Касса'],['self','Для себя'],['loss','Убыток'],['expense','Расход']],hType,'setHType')+
   `<div class="row" style="margin-bottom:8px"><div><label>С даты</label><input type="date" value="${a}" onchange="setHDate('from',this.value)"></div><div><label>По дату</label><input type="date" value="${b}" onchange="setHDate('to',this.value)"></div></div>`+branchSel()+
   ((hType==='self'||hType==='loss')?`<div class="card nv-hero"><div class="muted">${hType==='self'?'Для себя (по закупочной цене)':'Убыток (по закупочной цене)'}</div><div class="nv-big bad">−${money(woSum)}</div><div class="muted">${l.length} записей · товар уходит со склада, закупка считается расходом</div></div>`:'')+
   (l.length?box(l.slice(0,300).map(rowH).join('')):none('За эти даты записей нет'))+
