@@ -194,7 +194,21 @@ function render(){
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
   netBadge();
 }
+let liveDone=null,lastLive='',liveT=0;
+function liveSync(){
+  clearTimeout(liveT);
+  liveT=setTimeout(()=>{
+    if(!online||!window.KDB)return;
+    let o=null;
+    if(cart.length)o={state:'sale',ts:Date.now(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
+    else if(liveDone)o={state:'done',ts:liveDone.ts,total:liveDone.total};
+    const key=JSON.stringify(o&&Object.assign({},o,{ts:0}));
+    if(key===lastLive)return;lastLive=key;
+    window.KDB.live(o);
+  },120);
+}
 function netBadge(){
+  liveSync();
   const n=load(K_Q,[]).length,el=$('net');
   el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''));
   el.className=online?'':'warn';
@@ -279,6 +293,7 @@ function finish(){
   const items=taken();if(!items.length){beep(false);return}
   const total=items.reduce((a,x)=>a+Math.round(x.price*x.qty),0),cogs=Math.round(items.reduce((a,x)=>a+x.cost*x.qty,0));
   push({kind:'sale',id:newId(),date:today(),ts:Date.now(),total,cogs,items,note:items.map(x=>x.name+' '+x.qty+'шт по '+x.price).join('\n')});
+  liveDone={total,ts:Date.now()};setTimeout(()=>{liveDone=null;liveSync()},8000);
   reset();beep(true);showDone('Продажа записана',money(total));render();flush();
 }
 function forSelf(){
@@ -404,14 +419,14 @@ async function send(rec){
 }
 
 let gotProducts=false;
-window.KDB={send};
+window.KDB={send,live:o=>set(R('live'),o).catch(()=>{})};
 onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;save(K_P,P);render();flush()});
 onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
 // статус «онлайн» не дёргается от коротких обрывов: «нет сети» показываем, только если связи нет 6+ секунд
 let offT=0,lastOn=Date.now();
 onValue(R('.info/connected'),s=>{
-  if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;render()}if(gotProducts)flush()}
+  if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;lastLive='';render()}if(gotProducts)flush()}
   else{clearTimeout(offT);offT=setTimeout(()=>{online=false;render()},6000)}
 });
 // если связь пропала надолго (ТВ-бокс, Wi-Fi) — переподключаемся сами

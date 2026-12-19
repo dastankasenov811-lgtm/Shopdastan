@@ -914,6 +914,7 @@ function purgeOldInv(){
 }
 function initR(){
   if(!window.firebase)return;
+  firebase.database().ref('live').on('value',sn=>{R.live=sn.val()||null;const b=$('#live-box');if(b)b.innerHTML=liveHtml()},()=>{});
   ['products','deliveries','sales','categories'].forEach(k=>{
     firebase.database().ref(k).on('value',sn=>{R[k]=sn.val()||{};if(k==='deliveries')purgeOldInv();if(ready&&authed&&!$('#modal').innerHTML&&(tab==='stock'||tab==='rep'||(tab==='home'&&!repIsOld())))render()},()=>{});
   });
@@ -1924,6 +1925,12 @@ function buyStats(sales){
     (used.length>1?row('Самый прибыльный день',`<span class="gold">${D[used[0]]}</span>`)+row('Самый слабый день',D[used[used.length-1]]):''))+
     h3('По категориям')+box(Object.entries(cats).sort((x,y)=>y[1]-x[1]).map(([c,v])=>row(esc(c),money(v)+' · '+Math.round(v/(rev||1)*100)+'%')).join(''));
 }
+function liveHtml(){
+  const l=R.live;if(!l||!l.ts||Date.now()-l.ts>15*60*1000&&l.state!=='sale')return '';
+  if(l.state==='done')return `<div class="card" style="border-color:#d9a94a;margin:8px 0"><b>✅ Продажа записана</b> · <span class="gold">${money(l.total||0)}</span></div>`;
+  const it=Array.isArray(l.items)?l.items:Object.values(l.items||{});
+  return `<div class="card" style="border-color:#d9a94a;margin:8px 0"><div style="display:flex;justify-content:space-between"><b>🟢 Сейчас на кассе</b><b class="gold">${money(l.total||0)}</b></div>${it.map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #2a231b;font-size:14px"><span>${esc(x.n||'Товар')} <span class="muted">× ${x.qty}</span></span><span style="white-space:nowrap">${money(x.sum||0)}</span></div>`).join('')}</div>`;
+}
 function scrSum(){
   const K=core(),sales=salesIn(K.a,K.b),n=sales.length,fz=frozen(K.cm),low=lowItems().length;
   const top=Object.values(prodStat(K.a,dayBefore(K.b))).sort((x,y)=>y.q-x.q)[0];
@@ -1931,7 +1938,7 @@ function scrSum(){
   const total=K.cogs+K.planned+K.res,own=selfList(K.a,K.b);
   const day={today:'сегодня',yest:'вчера',week:'за неделю',month:'за месяц',year:'за год'}[period]||'за период';
   const kpi=(t,v,c)=>`<div class="kpi"><small>${t}</small><b${c?' class="gold"':''}>${v}</b></div>`;
-  return head('Главная')+periods()+branchSel()+
+  return head('Главная')+'<div id="live-box">'+liveHtml()+'</div>'+periods()+branchSel()+
   `<div class="card nv-hero"><div class="muted">Чистыми</div><div class="nv-big">${money(K.take)}</div>${K.limited?'<div class="muted">Свободных денег меньше прибыли: часть ушла в товар.</div>':''}</div>
   <div class="grid">${kpi('Выручка',money(K.st.inc))+kpi('Валовая прибыль',money(K.st.inc-K.cogs),1)+kpi('Расходы всего',money(K.st.exp+K.own+K.wol))+`<div class="kpi" style="position:relative"><small>Отложить</small><b>${money(total)}</b>${period==='today'&&plansList().length?`<button class="nv-ok${plansDoneToday()?' on':''}" onclick="saveTodayForm()" aria-label="Я отложил">✓</button>`:''}</div>`+kpi('Чеков',n)+kpi('Средний чек',n?money(K.D.rev/n):'—')}</div>`+
   ((own.length||K.wol>0)?box((own.length?row('Взяли для себя '+day,`<span class="gold">−${money(K.own)} ›</span>`,"hType='self';setRv('hist')"):'')+(K.wol>0?row('Убыток '+day,`<span class="gold">−${money(K.wol)} ›</span>`,"hType='loss';setRv('hist')"):'')):'')+
@@ -1978,7 +1985,7 @@ function scrHist(){
     :hType==='loss'?`<button class="btn full" onclick="woForm('loss')">＋ Добавить убыток</button>`
     :hType==='expense'?`<button class="btn full" onclick="txForm(null,{type:'expense'})">＋ Добавить расход</button>`
     :`<div class="row"><button class="btn ghost sm" onclick="txForm(null,{type:'income',cat:'Продажа товара'})">＋ Продажа</button><button class="btn ghost sm" onclick="woForm('self')">＋ Для себя</button></div><div class="row" style="margin-top:6px"><button class="btn ghost sm" onclick="woForm('loss')">＋ Убыток</button><button class="btn ghost sm" onclick="txForm(null,{type:'expense'})">＋ Расход</button></div>`;
-  return`<button class="nv-back" onclick="setRv('sum')">‹ Главная</button><h2 class="nv-title">История</h2>`+
+  return`<button class="nv-back" onclick="setRv('sum')">‹ Главная</button><h2 class="nv-title">История</h2><div id="live-box">${liveHtml()}</div>`+
   chips([['all','Все'],['sales','Продажи'],['kassa','Касса'],['self','Для себя'],['loss','Убыток'],['expense','Расход']],hType,'setHType')+
   `<div class="row" style="margin-bottom:8px"><div><label>С даты</label><input type="date" value="${a}" onchange="setHDate('from',this.value)"></div><div><label>По дату</label><input type="date" value="${b}" onchange="setHDate('to',this.value)"></div></div>`+branchSel()+
   ((hType==='self'||hType==='loss')?`<div class="card nv-hero"><div class="muted">${hType==='self'?'Для себя (по закупочной цене)':'Убыток (по закупочной цене)'}</div><div class="nv-big bad">−${money(woSum)}</div><div class="muted">${l.length} записей · товар уходит со склада, закупка считается расходом</div></div>`:'')+
