@@ -208,11 +208,13 @@ function liveSync(){
   },120);
 }
 let lastErr='';
-const BUILD='v3 19.12 17:40';
+const BUILD='v4 19.12 17:50';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
-  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+(lastErr?' · ОШИБКА: '+lastErr:'')+' · '+BUILD;
+  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+' · '+BUILD;
+  let er=$('err');if(!er){er=document.createElement('div');er.id='err';er.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9;background:#7a2a1a;color:#fff;font:700 18px sans-serif;padding:8px 16px;text-align:center';document.body.appendChild(er)}
+  er.style.display=lastErr?'block':'none';er.textContent=lastErr?'ОШИБКА ОТПРАВКИ: '+lastErr+' (чеков в очереди: '+n+')':'';
   el.className=online?'':'warn';
 }
 
@@ -405,12 +407,13 @@ async function branch(){
   const k=push(R('fin/branches')).key;await set(R('fin/branches/'+k),{name:'Магазин',icon:'🏪'});return k;
 }
 // всё по одному чеку записывается одним обновлением: либо целиком, либо никак
+const TO=(p,ms,what)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('нет ответа от базы ('+what+')')),ms))]);
 async function send(rec){
   const u={};
   const minus=()=>rec.items.forEach(x=>{if(P[x.productId])u['products/'+x.productId+'/qty']=increment(-x.qty)});
   if(rec.kind==='sale'){
-    if((await get(R('sales/'+rec.id))).exists())return;
-    u['fin/tx/'+rec.id]={type:'income',branch:await branch(),cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,cogs:rec.cogs,note:rec.note,ts:rec.ts,src:'kassa'};
+    if((await TO(get(R('sales/'+rec.id)),12000,'проверка')).exists())return;
+    u['fin/tx/'+rec.id]={type:'income',branch:await TO(branch(),12000,'отрасль'),cat:'Продажа товара',date:rec.date,amount:rec.total,cur:'KZT',base:rec.total,cogs:rec.cogs,note:rec.note,ts:rec.ts,src:'kassa'};
     u['sales/'+rec.id]={date:rec.date,ts:rec.ts,total:rec.total,items:rec.items};
     minus();
   }else if(rec.kind==='self'){
@@ -418,7 +421,7 @@ async function send(rec){
     rec.items.forEach((x,i)=>{u['fin/writeoffs/'+rec.id+'_'+i]={date:rec.date,ts:rec.ts,batch:rec.id,productId:x.productId,name:x.name,qty:x.qty,cost:x.cost,loss:Math.round(x.cost*x.qty),reason:'Для себя'}});
     minus();
   }
-  await update(R(),u);
+  await TO(update(R(),u),15000,'запись');
 }
 
 let gotProducts=false;
