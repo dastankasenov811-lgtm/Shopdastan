@@ -370,7 +370,7 @@ render();
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import {getDatabase,ref,onValue,set,get,push,update,increment} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import {getDatabase,goOnline,goOffline,ref,onValue,set,get,push,update,increment} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 const db=getDatabase(initializeApp({apiKey:"AIzaSyCLvX7Rx83A2Z0P2Jjs4XaCV1wFEEyvFuM",authDomain:"dastan-shop-catalogue.firebaseapp.com",databaseURL:"https://dastan-shop-catalogue-default-rtdb.firebaseio.com",projectId:"dastan-shop-catalogue",storageBucket:"dastan-shop-catalogue.firebasestorage.app",messagingSenderId:"435593086596",appId:"1:435593086596:web:1cb0c60fcda8a70d5924d1"}));
 const R=p=>p?ref(db,p):ref(db);
 const val=async p=>(await get(R(p))).val();
@@ -405,7 +405,17 @@ window.KDB={send};
 onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;save(K_P,P);render();flush()});
 onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
-onValue(R('.info/connected'),s=>{online=!!s.val();render();if(online&&gotProducts)flush()});
+// статус «онлайн» не дёргается от коротких обрывов: «нет сети» показываем, только если связи нет 6+ секунд
+let offT=0,lastOn=Date.now();
+onValue(R('.info/connected'),s=>{
+  if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;render()}if(gotProducts)flush()}
+  else{clearTimeout(offT);offT=setTimeout(()=>{online=false;render()},6000)}
+});
+// если связь пропала надолго (ТВ-бокс, Wi-Fi) — переподключаемся сами
+const reconnect=()=>{try{goOffline();setTimeout(goOnline,300)}catch(e){}};
+setInterval(()=>{if(!online&&navigator.onLine&&Date.now()-lastOn>20000){lastOn=Date.now();reconnect()}},10000);
+window.addEventListener('online',reconnect);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!online)reconnect()});
 </script>
 </body>
 </html>
