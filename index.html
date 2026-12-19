@@ -420,8 +420,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
 .fl-fields input:focus{border-color:var(--t-gold)}
 .fl-ok{color:#8fbf6a;font-size:16px;flex:none}
 .fl-two{display:flex;gap:6px}
-.fl-two input:first-child{flex:1;min-width:0}
-.fl-two .fl-price{width:84px;flex:none}
+.fl-two input{flex:1;min-width:0}
 .variants-toggle{background:#17261d;border-color:#2c4a37;color:#7ad9a0}
 .save-btn:disabled{background:var(--t-card2);color:#6f6550}
 .delete-btn{background:#2a1a18;border-color:#5a2a26;color:#ff8a80}
@@ -730,7 +729,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
     <div class="field"><label>Категория</label><select id="f-cat"></select></div>
     <div class="field">
       <label id="barcodes-label">Штрихкоды (можно несколько — для разных вкусов с одной ценой)</label>
-      <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Вес и категория общие. Цена у вкуса пустая — берётся общая; другая цена — впиши её в строке.</div>
+      <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Вес и категория общие. Цена у вкуса пустая — берётся общая; другая цена — впиши её в строке. Остатки вкусов складываются в общий остаток товара.</div>
       <div id="barcodes-list"></div>
       <button type="button" class="variant-add-btn" id="barcode-add-btn" onclick="addBarcodeRow()">＋ Добавить штрихкод</button>
     </div>
@@ -3161,6 +3160,9 @@ function updateFlavorField(bid,value){
 function updatePriceField(bid,value){
   const b=currentBarcodes.find(x=>x.bid===bid);if(b)b.price=value;
 }
+function updateQtyField(bid,value){
+  const b=currentBarcodes.find(x=>x.bid===bid);if(b)b.qty=value;
+}
 const escAttr=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 function renderBarcodeRows(){
   const list=document.getElementById('barcodes-list');if(!list)return;
@@ -3168,7 +3170,7 @@ function renderBarcodeRows(){
     const cnt={};currentBarcodes.forEach(b=>{const v=(b.value||'').trim();if(v)cnt[v]=(cnt[v]||0)+1;});
     list.innerHTML=currentBarcodes.map((b,i)=>{
       const v=(b.value||'').trim(),dup=v&&cnt[v]>1;
-      return `<div class="fl-row${dup?' dup':''}"><div class="fl-num">${i+1}</div><div class="fl-fields"><input type="text" data-gun="flrow" data-bid="${b.bid}" data-fl="${b.bid}" placeholder="Вкус" value="${escAttr(b.flavor)}" oninput="updateFlavorField('${b.bid}',this.value)"><div class="fl-two"><input type="text" inputmode="numeric" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод — сканируй" value="${escAttr(b.value)}" oninput="updateBarcodeField('${b.bid}',this.value)"><input type="number" inputmode="decimal" class="fl-price" placeholder="Цена ₸" value="${escAttr(b.price)}" oninput="updatePriceField('${b.bid}',this.value)"></div></div>${v&&(b.flavor||'').trim()?'<span class="fl-ok">✓</span>':''}<button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`;
+      return `<div class="fl-row${dup?' dup':''}"><div class="fl-num">${i+1}</div><div class="fl-fields"><input type="text" data-gun="flrow" data-bid="${b.bid}" data-fl="${b.bid}" placeholder="Вкус" value="${escAttr(b.flavor)}" oninput="updateFlavorField('${b.bid}',this.value)"><input type="text" inputmode="numeric" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод — сканируй" value="${escAttr(b.value)}" oninput="updateBarcodeField('${b.bid}',this.value)"><div class="fl-two"><input type="number" inputmode="decimal" class="fl-price" placeholder="Цена ₸" value="${escAttr(b.price)}" oninput="updatePriceField('${b.bid}',this.value)"><input type="number" inputmode="decimal" class="fl-qty" placeholder="Остаток шт" value="${escAttr(b.qty)}" oninput="updateQtyField('${b.bid}',this.value)"></div></div>${v&&(b.flavor||'').trim()?'<span class="fl-ok">✓</span>':''}<button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`;
     }).join('');
     const n=currentBarcodes.filter(b=>(b.value||'').trim()||(b.flavor||'').trim()).length;
     const sb=document.getElementById('save-btn');
@@ -3311,13 +3313,19 @@ async function saveProduct(){
     }
   };
   applyRows(data,validRows);
+  const rowQtySum=rows=>{let any=false,s=0;rows.forEach(b=>{const q=parseFloat(String(b.qty==null?'':b.qty).replace(',','.'));if(!isNaN(q)){any=true;s+=q;}});return any?Math.round(s*1000)/1000:null;};
+  if(multiMode){const qs=rowQtySum(validRows);if(qs!=null)data.qty=qs;}
   let priceGroups=[];
   if(multiMode&&rowsPriced&&!validVariants.length){
     const m=new Map();
     validRows.forEach(b=>{const k=rowPrice(b);if(!m.has(k))m.set(k,[]);m.get(k).push(b);});
     m.forEach((rows,k)=>priceGroups.push({price:k,rows}));
     data.price=priceGroups[0].price;
-    if(priceGroups.length>1)applyRows(data,priceGroups[0].rows);
+    if(priceGroups.length>1){
+      applyRows(data,priceGroups[0].rows);
+      const q0=rowQtySum(priceGroups[0].rows);
+      data.qty=q0!=null?q0:(isNaN(qtyRaw)?(oldQty||0):qtyRaw);
+    }
   }
   if(validVariants.length){
     const variantsObj={};
@@ -3336,9 +3344,9 @@ async function saveProduct(){
     if(editingId){await window._set(window._ref(window._db,'products/'+editingId),data);showToast('Товар обновлён ✓');}
     else{const nr=window._push(window._ref(window._db,'products'));await window._set(nr,data);showToast('Товар добавлен ✓');}
     if(priceGroups.length>1){
-      // разные цены → по одной карточке на каждую цену (остальные группы — новые товары, остаток 0)
+      // разные цены → по одной карточке на каждую цену (остальные группы — новые товары, остаток = сумма их вкусов)
       for(const g of priceGroups.slice(1)){
-        const d2={...data,price:g.price,qty:0,variants:null,info:document.getElementById('f-info').value.trim()};
+        const d2={...data,price:g.price,qty:rowQtySum(g.rows)||0,variants:null,info:document.getElementById('f-info').value.trim()};
         applyRows(d2,g.rows);
         await window._set(window._push(window._ref(window._db,'products')),d2);
       }
