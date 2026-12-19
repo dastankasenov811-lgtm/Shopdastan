@@ -12,8 +12,8 @@
 <title>Dastan Shop — Касса</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{height:100vh;overflow:hidden;background:#17130f;color:#f3ead9;font-family:Inter,Roboto,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,22vw);grid-template-rows:100%;gap:20px;padding:20px;user-select:none}
-.left,.right{display:flex;flex-direction:column;gap:14px;min-height:0}
+body{height:100vh;height:100dvh;overflow:hidden;background:#17130f;color:#f3ead9;font-family:Inter,Roboto,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,22vw);grid-template-rows:100%;gap:20px;padding:20px;user-select:none}
+.left,.right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden}
 .scan{height:76px;flex:none;border:2px solid #d9a94a;border-radius:18px;background:#221c16;display:flex;align-items:center;padding:0 24px;gap:16px;font-size:22px;color:#b3a58c;white-space:nowrap;overflow:hidden}
 .scan svg{stroke:#d9a94a;flex:none}
 #qt{overflow:hidden;text-overflow:ellipsis}
@@ -54,16 +54,17 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .brand span{font-size:15px;font-weight:500;color:#b3a58c}
 .brand span.warn{color:#e08a6a}
 .total{background:#221c16;border:1px solid #3a3025;border-radius:18px;padding:22px 16px;text-align:center;flex:none}
+.total{min-height:0;overflow:hidden}
 .total.big{flex:1;display:flex;flex-direction:column;justify-content:center}
 .ph{flex:1;min-height:0;border-radius:18px;overflow:hidden;background:#221c16;border:1px solid #3a3025;display:none;align-items:center;justify-content:center}
 .ph.show{display:flex}
 .ph img{width:100%;height:100%;object-fit:contain}
 .total small{font-size:19px;color:#b3a58c;display:block;min-height:24px}
-#total{font-size:clamp(40px,4.9vw,72px);font-weight:800;color:#d9a94a;margin:8px 0;white-space:nowrap}
+#total{font-size:clamp(30px,min(4.9vw,11vh),72px);font-weight:800;color:#d9a94a;margin:8px 0;white-space:nowrap}
 .btns{display:grid;grid-template-columns:1fr 1.35fr;gap:12px;flex:none}
-.btns button{border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:92px;font-weight:700}
-.btns .go{background:#d9a94a;color:#17130f;font-size:26px}
-.btns .no{border:1px solid #3a3025;color:#b3a58c;font-size:21px}
+.btns button{min-width:0;padding:0 4px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:clamp(58px,13vh,92px);font-weight:700}
+.btns .go{background:#d9a94a;color:#17130f;font-size:clamp(15px,1.7vw,26px)}
+.btns .no{border:1px solid #3a3025;color:#b3a58c;font-size:clamp(14px,1.4vw,21px)}
 .btns kbd{font-size:14px;font-weight:600;line-height:1;font-family:inherit;padding:4px 10px;border-radius:7px;border:1px solid currentColor;opacity:.75}
 #cf{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:8}
 #cf.show{display:flex}
@@ -75,7 +76,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .scan,.brand{height:58px;font-size:19px}
   .head{height:38px}.row{min-height:58px;font-size:19px}
   .total{padding:12px 10px}
-  .btns button{height:70px}.btns .go{font-size:22px}.btns .no{font-size:18px}
+  .btns button{height:70px}
 }
 @media(min-width:901px) and (max-width:1150px){
   body{grid-template-columns:minmax(0,1fr) 220px;gap:12px;padding:12px}
@@ -334,7 +335,9 @@ document.addEventListener('keyup',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
-  const k=e.key;
+  let k=e.key;
+  const nm=/^Numpad(\d)$/.exec(e.code||'');
+  if(nm&&!/^\d$/.test(k))k=nm[1];   // цифры справа работают, даже если выключен NumLock
   if(instOpen()){e.preventDefault();if(k==='Enter')instGo();else if(k==='Escape')$('in').onclick();return}
   if(k==='Shift'){e.preventDefault();if(!e.repeat)shiftAlone=true;return}
   shiftAlone=false;
