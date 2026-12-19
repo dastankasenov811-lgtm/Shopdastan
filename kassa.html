@@ -68,6 +68,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .btns kbd{font-size:14px;font-weight:600;line-height:1;font-family:inherit;padding:4px 10px;border-radius:7px;border:1px solid currentColor;opacity:.75}
 #cf{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:8}
 #cf.show{display:flex}
+#hist{position:fixed;inset:0;background:#17130f;z-index:7;display:none;flex-direction:column;padding:24px 32px;overflow:hidden}
+#hist.show{display:flex}
+#hist h1{font-size:30px;margin-bottom:4px}#hist .sub{color:#b3a58c;font-size:17px;margin-bottom:14px}
+#hb{flex:1;overflow:auto}
+#hb h2{font-size:24px;color:#d9a94a;margin:16px 0 6px;display:flex;justify-content:space-between}
+#hb .r{display:grid;grid-template-columns:90px minmax(0,1fr) 150px;gap:14px;padding:10px 4px;border-top:1px solid #2a231b;font-size:19px}
+#hb .r span:nth-child(2){color:#b3a58c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hb .r b{text-align:right}
 #cf div{background:#221c16;border:2px solid #e08a6a;border-radius:22px;padding:34px 44px;text-align:center}
 #cf h2{font-size:32px;margin-bottom:10px}#cf p{font-size:20px;color:#b3a58c}
 /* телевизор с ТВ-боксом: низкий экран */
@@ -125,6 +133,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 </div>
 <div id="cf"><div><h2>Отменить чек?</h2><p>Shift — да, отменить &nbsp;·&nbsp; любая другая клавиша — нет</p></div></div>
 
+<div id="hist"><h1>Чеки</h1><div class="sub">Alt+F1 или Esc — закрыть · ↑↓ — прокрутка</div><div id="hb"></div></div>
 <div id="inst"><div><h2>Установить кассу как приложение?</h2><p>Откроется на весь экран, отдельно от браузера</p><button class="y" id="iy">Установить</button><button class="n" id="in">Не сейчас</button></div></div>
 
 <script>
@@ -210,8 +219,21 @@ function liveSync(){
     window.KDB.live(o);
   },120);
 }
+let histOn=false;
+const ymd=off=>new Date(nowMs()+5*3600000-off*86400000).toISOString().slice(0,10);
+function drawHist(){
+  const pend=load(K_Q,[]).filter(r=>r.kind==='sale'),ids=new Set(pend.map(r=>r.id));
+  const all=Object.entries(window.KRECENT||{}).filter(([id,x])=>x&&Array.isArray(x.items)&&!ids.has(id)).map(([,x])=>x).concat(pend);
+  const sec=(d,title)=>{
+    const l=all.filter(x=>x.date===d).sort((a,b)=>(b.ts||0)-(a.ts||0)),sum=l.reduce((s,x)=>s+(Number(x.total)||0),0);
+    return '<h2><span>'+title+' · '+d.slice(8)+'.'+d.slice(5,7)+'</span><span>'+l.length+' чек. · '+money(sum)+'</span></h2>'+
+      (l.length?l.map(x=>'<div class="r"><span>'+new Date((x.ts||0)+5*3600000).toISOString().slice(11,16)+'</span><span>'+esc(x.items.map(i=>i.name+(i.qty!==1?' ×'+i.qty:'')).join(', '))+'</span><b>'+money(x.total||0)+'</b></div>').join(''):'<div class="r"><span></span><span>Чеков нет</span><span></span></div>');
+  };
+  $('hb').innerHTML=sec(ymd(0),'Сегодня')+sec(ymd(1),'Вчера');
+}
+function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v6 19.12 18:10';
+const BUILD='v7';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -357,6 +379,14 @@ document.addEventListener('keyup',e=>{
   if(cart.length){confirming=true;render()}
 });
 document.addEventListener('keydown',e=>{
+  if(e.altKey&&e.code==='F1'){e.preventDefault();toggleHist();return}
+  if(histOn){
+    e.preventDefault();
+    if(e.key==='Escape')toggleHist();
+    else if(e.key==='ArrowDown')$('hb').scrollTop+=120;else if(e.key==='ArrowUp')$('hb').scrollTop-=120;
+    else if(e.key==='PageDown')$('hb').scrollTop+=420;else if(e.key==='PageUp')$('hb').scrollTop-=420;
+    return;
+  }
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   let k=e.key;
   const nm=/^Numpad(\d)$/.exec(e.code||'');
@@ -404,7 +434,7 @@ render();
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import {getDatabase,goOnline,goOffline,ref,onValue,set,get,push,update,increment} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import {getDatabase,goOnline,goOffline,query,orderByChild,startAt,ref,onValue,set,get,push,update,increment} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 const db=getDatabase(initializeApp({apiKey:"AIzaSyCLvX7Rx83A2Z0P2Jjs4XaCV1wFEEyvFuM",authDomain:"dastan-shop-catalogue.firebaseapp.com",databaseURL:"https://dastan-shop-catalogue-default-rtdb.firebaseio.com",projectId:"dastan-shop-catalogue",storageBucket:"dastan-shop-catalogue.firebasestorage.app",messagingSenderId:"435593086596",appId:"1:435593086596:web:1cb0c60fcda8a70d5924d1"}));
 const R=p=>p?ref(db,p):ref(db);
 const val=async p=>(await get(R(p))).val();
@@ -442,6 +472,7 @@ onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
 // статус «онлайн» не дёргается от коротких обрывов: «нет сети» показываем, только если связи нет 6+ секунд
 let offT=0,lastOn=Date.now();
+onValue(query(R('sales'),orderByChild('date'),startAt(new Date(Date.now()+5*3600000-3*86400000).toISOString().slice(0,10))),s=>{window.KRECENT=s.val()||{};if(histOn)drawHist()});
 onValue(R('.info/serverTimeOffset'),s=>{clockOff=Number(s.val())||0;render()});
 onValue(R('.info/connected'),s=>{
   if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;lastLive='';render()}if(gotProducts)flush()}

@@ -912,8 +912,20 @@ function purgeOldInv(){
     if(d&&d.date&&/^\d{4}-\d{2}-\d{2}/.test(d.date)&&d.date.slice(0,10)<cut)firebase.database().ref('deliveries/'+id).remove().catch(()=>{});
   });
 }
+function purgeOldSales(){
+  // чеки (состав продаж) храним 3 месяца; итоги кассовых продаж — 1 год
+  if(!ready)return;
+  const c3=new Date();c3.setMonth(c3.getMonth()-3);const d3=iso(c3),c12=new Date();c12.setFullYear(c12.getFullYear()-1);const d12=iso(c12),rf=p=>firebase.database().ref(p);
+  Object.entries(R.sales||{}).forEach(([id,s])=>{if(s&&s.date&&String(s.date).slice(0,10)<d3)rf('sales/'+id).remove().catch(()=>{})});
+  Object.entries(S.tx||{}).forEach(([id,t])=>{
+    if(!t||t.src!=='kassa'||!t.date)return;
+    if(t.date<d12)rf('fin/tx/'+id).remove().catch(()=>{});
+    else if(t.date<d3&&t.note)rf('fin/tx/'+id+'/note').remove().catch(()=>{});
+  });
+}
 function initR(){
   if(!window.firebase)return;
+  setTimeout(purgeOldSales,10000);
   firebase.database().ref('live').on('value',sn=>{R.live=sn.val()||null;const b=$('#live-box');if(b)b.innerHTML=liveHtml()},()=>{});
   ['products','deliveries','sales','categories'].forEach(k=>{
     firebase.database().ref(k).on('value',sn=>{R[k]=sn.val()||{};if(k==='deliveries')purgeOldInv();if(ready&&authed&&!$('#modal').innerHTML&&(tab==='stock'||tab==='rep'||(tab==='home'&&!repIsOld())))render()},()=>{});
