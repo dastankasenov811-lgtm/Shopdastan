@@ -208,7 +208,7 @@ function liveSync(){
   },120);
 }
 let lastErr='';
-const BUILD='v4 19.12 17:50';
+const BUILD='v5 19.12 17:55';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -387,6 +387,14 @@ $('res').addEventListener('click',e=>{const d=e.target.closest('div[data-id]');i
 $('go').onclick=()=>enter();
 $('no').onclick=()=>{if(cart.length)confirming=true;render()};
 
+// сама обновляется: раз в минуту сверяет версию на сервере и перезагружается, когда чек пуст
+setInterval(async()=>{
+  try{
+    const t=await (await fetch('kassa.html?_='+Date.now(),{cache:'no-store'})).text();
+    const m=/const BUILD='([^']+)'/.exec(t);
+    if(m&&m[1]!==BUILD&&!cart.length&&!amt&&!q&&!load(K_Q,[]).length)location.reload();
+  }catch(e){}
+},60000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/Shopdastan/sw.js').catch(()=>{});
 render();
 </script>
