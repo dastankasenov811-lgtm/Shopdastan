@@ -408,6 +408,17 @@ body{background:var(--t-bg);color:var(--t-txt)}
 .barcode-scan-mini,.barcode-row-scan{background:#3a3016;border-color:var(--t-gold);color:var(--t-txt)}
 .barcode-row-del,.variant-del{background:#3a1f1c;color:#ff8a80}
 .variant-add-btn{background:var(--t-card2);border-color:var(--t-line);color:var(--t-mut)}
+.pm-seg{display:flex;background:var(--t-card2);border:1px solid var(--t-line);border-radius:12px;padding:3px;margin-bottom:14px}
+.pm-seg button{flex:1;border:none;background:transparent;color:var(--t-mut);font-family:'Nunito',sans-serif;font-weight:800;font-size:13px;padding:9px 0;border-radius:9px;cursor:pointer}
+.pm-seg button.on{background:var(--t-gold);color:#1a1612}
+.fl-hint{font-size:12px;color:var(--t-mut);background:#2a2218;border:1px solid var(--t-line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.fl-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;background:var(--t-card2);border:1px solid var(--t-line);border-radius:12px;padding:8px 10px}
+.fl-row.dup{border-color:#ff8a80}
+.fl-num{width:22px;height:22px;flex:none;border-radius:50%;background:#3a3026;color:var(--t-gold);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fl-fields{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.fl-fields input{width:100%;padding:8px 10px;border-radius:9px;border:2px solid var(--t-line);font-size:13px;font-family:'Nunito',sans-serif;font-weight:700;outline:none;background:#1b160c;color:var(--t-txt);box-sizing:border-box}
+.fl-fields input:focus{border-color:var(--t-gold)}
+.fl-ok{color:#8fbf6a;font-size:16px;flex:none}
 .variants-toggle{background:#17261d;border-color:#2c4a37;color:#7ad9a0}
 .save-btn:disabled{background:var(--t-card2);color:#6f6550}
 .delete-btn{background:#2a1a18;border-color:#5a2a26;color:#ff8a80}
@@ -702,8 +713,9 @@ body{background:var(--t-bg);color:var(--t-txt)}
       </div>
       <input type="file" id="file-input" accept="image/*" style="display:none" onchange="handleFile(event)">
     </div>
+    <div class="pm-seg" id="pm-seg"><button type="button" id="pm-seg-one" class="on" onclick="setMultiMode(false)">Один товар</button><button type="button" id="pm-seg-multi" onclick="setMultiMode(true)">Несколько вкусов</button></div>
     <div class="field"><label>Название товара</label><input type="text" id="f-name" placeholder="Например: Пломбир"></div>
-    <div class="field"><label>Доп. инф. (цвет, вкус, жирность…)</label><input type="text" id="f-info" placeholder="Например: клубника, 3,2%"></div>
+    <div class="field" id="f-info-field"><label>Доп. инф. (цвет, вкус, жирность…)</label><input type="text" id="f-info" placeholder="Например: клубника, 3,2%"></div>
     <div class="field"><label>Вес / объём</label><input type="text" id="f-weight" placeholder="Например: 100 г">
       <div class="unit-chip-row">
         <button type="button" class="unit-chip" onclick="setWeightUnit('мл')">мл</button>
@@ -714,9 +726,10 @@ body{background:var(--t-bg);color:var(--t-txt)}
     </div>
     <div class="field"><label>Категория</label><select id="f-cat"></select></div>
     <div class="field">
-      <label>Штрихкоды (можно несколько — для разных вкусов с одной ценой)</label>
+      <label id="barcodes-label">Штрихкоды (можно несколько — для разных вкусов с одной ценой)</label>
+      <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Цена, вес и категория — общие для всех.</div>
       <div id="barcodes-list"></div>
-      <button type="button" class="variant-add-btn" onclick="addBarcodeRow()">＋ Добавить штрихкод</button>
+      <button type="button" class="variant-add-btn" id="barcode-add-btn" onclick="addBarcodeRow()">＋ Добавить штрихкод</button>
     </div>
     <div class="price-qty-row">
       <div><label class="price-label">Цена (₸)</label><input type="number" inputmode="decimal" class="price-input" id="f-price" placeholder="0"></div>
@@ -3087,13 +3100,13 @@ function openProductModal(p){
   document.getElementById('delete-btn').style.display=p?'block':'none';
   document.getElementById('file-input').value='';document.getElementById('prod-modal').classList.add('open');
   // barcodes (multi)
-  let barcodeVals=[];
+  let barcodeRows=[];
   if(p){
-    if(p.barcodes)barcodeVals=Object.values(p.barcodes).filter(Boolean);
-    else if(p.barcode)barcodeVals=[p.barcode];
+    if(p.barcodes)barcodeRows=Object.entries(p.barcodes).filter(([,v])=>v).map(([k,v])=>({value:v,flavor:(p.flavors&&p.flavors[k])||''}));
+    else if(p.barcode)barcodeRows=[{value:p.barcode,flavor:''}];
   }
-  currentBarcodes=barcodeVals.length?barcodeVals.map(v=>({bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:v})):[{bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:''}];
-  renderBarcodeRows();
+  currentBarcodes=barcodeRows.length?barcodeRows.map(r=>({bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:r.value,flavor:r.flavor})):[{bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:'',flavor:''}];
+  setMultiMode(!!(p&&p.flavors&&Object.keys(p.flavors).length),true);
   // variants
   currentVariants=(p&&p.variants)?Object.entries(p.variants).map(([vid,v])=>({vid,weight:v.weight||'',price:v.price!=null?v.price:''})):[];
   variantsExpanded=currentVariants.length>0;
@@ -3127,8 +3140,36 @@ function removeBarcodeRow(bid){
 function updateBarcodeField(bid,value){
   const b=currentBarcodes.find(x=>x.bid===bid);if(b)b.value=value;
 }
+let multiMode=false;
+function setMultiMode(on,keepRows){
+  multiMode=!!on;
+  const one=document.getElementById('pm-seg-one'),mu=document.getElementById('pm-seg-multi');
+  if(one&&mu){one.classList.toggle('on',!multiMode);mu.classList.toggle('on',multiMode);}
+  const infoF=document.getElementById('f-info-field');if(infoF)infoF.style.display=multiMode?'none':'';
+  const hint=document.getElementById('fl-hint');if(hint)hint.style.display=multiMode?'block':'none';
+  const lbl=document.getElementById('barcodes-label');if(lbl)lbl.textContent=multiMode?'Вкусы и штрихкоды':'Штрихкоды (можно несколько — для разных вкусов с одной ценой)';
+  const addb=document.getElementById('barcode-add-btn');if(addb)addb.textContent=multiMode?'＋ Ещё вкус':'＋ Добавить штрихкод';
+  if(multiMode&&!keepRows){while(currentBarcodes.length<5)currentBarcodes.push({bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:'',flavor:''});}
+  renderBarcodeRows();
+}
+function updateFlavorField(bid,value){
+  const b=currentBarcodes.find(x=>x.bid===bid);if(b)b.flavor=value;
+}
+const escAttr=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 function renderBarcodeRows(){
   const list=document.getElementById('barcodes-list');if(!list)return;
+  if(multiMode){
+    const cnt={};currentBarcodes.forEach(b=>{const v=(b.value||'').trim();if(v)cnt[v]=(cnt[v]||0)+1;});
+    list.innerHTML=currentBarcodes.map((b,i)=>{
+      const v=(b.value||'').trim(),dup=v&&cnt[v]>1;
+      return `<div class="fl-row${dup?' dup':''}"><div class="fl-num">${i+1}</div><div class="fl-fields"><input type="text" data-gun="flrow" data-bid="${b.bid}" data-fl="${b.bid}" placeholder="Вкус" value="${escAttr(b.flavor)}" oninput="updateFlavorField('${b.bid}',this.value)"><input type="text" inputmode="numeric" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод — сканируй" value="${escAttr(b.value)}" oninput="updateBarcodeField('${b.bid}',this.value)"></div>${v&&(b.flavor||'').trim()?'<span class="fl-ok">✓</span>':''}<button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`;
+    }).join('');
+    const n=currentBarcodes.filter(b=>(b.value||'').trim()||(b.flavor||'').trim()).length;
+    const sb=document.getElementById('save-btn');
+    if(sb&&!editingId&&!sb.disabled)sb.textContent=n>1?'Добавить товар ('+n+' вкусов)':'Добавить товар';
+    return;
+  }
+  const sb0=document.getElementById('save-btn');if(sb0&&!editingId&&!sb0.disabled)sb0.textContent='Добавить товар';
   list.innerHTML=currentBarcodes.map(b=>`<div class="barcode-row"><input type="text" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод (например, для другого вкуса)" value="${b.value||''}" oninput="updateBarcodeField('${b.bid}',this.value)"><button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`).join('');
 }
 
@@ -3136,7 +3177,10 @@ function renderBarcodeRows(){
 // Пистолет печатает цифры очень быстро и в конце жмёт Enter. Работает в поиске, в строках штрихкода формы товара
 // и на любом месте каталога, когда ни одно поле не выбрано.
 function gunBarcodeRow(bid,code){
+  const dupRow=multiMode&&currentBarcodes.find(b=>b.bid!==bid&&(b.value||'').trim()===code);
+  if(dupRow){renderBarcodeRows();showToast('Этот штрихкод уже есть в списке');return}
   updateBarcodeField(bid,code);renderBarcodeRows();
+  if(multiMode){const fi=document.querySelector('input[data-fl="'+bid+'"]');const cb=currentBarcodes.find(b=>b.bid===bid);if(fi&&cb&&!(cb.flavor||'').trim())fi.focus();}
   const hit=Object.entries(window._products).find(([id,p])=>id!==editingId&&productHasBarcode(p,code));
   if(hit){showToast('Такой штрихкод уже привязан к «'+(hit[1].name||'товару')+'»');return}
   if(!document.getElementById('f-name').value.trim())fillFormFromBarcodeLookup(code);
@@ -3145,6 +3189,7 @@ function gunBarcodeRow(bid,code){
 function gunDone(code,src,el){
   code=String(code||'').replace(/\D/g,'');if(code.length<6)return;
   if(src==='bcrow'&&el){gunBarcodeRow(el.dataset.bid,code);return}
+  if(src==='flrow'&&el){const fb=currentBarcodes.find(b=>b.bid===el.dataset.bid);el.value=fb?(fb.flavor||''):'';}
   if(src==='search'&&el){el.value='';el.dispatchEvent(new Event('input',{bubbles:true}))}
   if(document.getElementById('prod-modal').classList.contains('open')){
     let row=currentBarcodes.find(b=>!b.value);
@@ -3220,7 +3265,13 @@ async function saveProduct(){
   const price=parseFloat(priceRaw);
   const catId=document.getElementById('f-cat').value;
   const validVariants=currentVariants.filter(v=>v.weight&&v.price!==''&&!isNaN(parseFloat(v.price)));
-  const validBarcodes=currentBarcodes.map(b=>(b.value||'').trim()).filter(Boolean);
+  const validRows=currentBarcodes.filter(b=>(b.value||'').trim());
+  const validBarcodes=validRows.map(b=>b.value.trim());
+  if(multiMode){
+    const lone=currentBarcodes.find(b=>!(b.value||'').trim()&&(b.flavor||'').trim());
+    if(lone){showToast('У вкуса «'+lone.flavor.trim()+'» нет штрихкода');return;}
+    if(new Set(validBarcodes).size!==validBarcodes.length){showToast('В списке есть одинаковые штрихкоды');return;}
+  }
   if(!name){showToast('Введите название!');return;}
   if(!validVariants.length&&isNaN(price)){showToast('Заполните цену или добавьте варианты!');return;}
   const btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Сохранение...';
@@ -3238,6 +3289,15 @@ async function saveProduct(){
     data.barcode=validBarcodes[0]; // держим для обратной совместимости со старым кодом
   }else{
     data.barcodes=null;data.barcode=null;
+  }
+  data.flavors=null;
+  if(multiMode&&validBarcodes.length){
+    const fo={};
+    validRows.forEach((b,i)=>{const f=(b.flavor||'').trim();if(f)fo['b'+i]=f;});
+    if(Object.keys(fo).length){
+      data.flavors=fo;
+      data.info=Object.values(fo).join(', ');
+    }
   }
   if(validVariants.length){
     const variantsObj={};
