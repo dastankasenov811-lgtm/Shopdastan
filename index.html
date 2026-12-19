@@ -729,7 +729,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
     <div class="field"><label>Категория</label><select id="f-cat"></select></div>
     <div class="field">
       <label id="barcodes-label">Штрихкоды (можно несколько — для разных вкусов с одной ценой)</label>
-      <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Вес и категория общие. Цена у вкуса пустая — берётся общая; другая цена — впиши её в строке. Остатки вкусов складываются в общий остаток товара.</div>
+      <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Вес, категория и фото общие. У каждого вкуса свой остаток; цена пустая — берётся основная.</div>
       <div id="barcodes-list"></div>
       <button type="button" class="variant-add-btn" id="barcode-add-btn" onclick="addBarcodeRow()">＋ Добавить штрихкод</button>
     </div>
@@ -3150,6 +3150,7 @@ function setMultiMode(on,keepRows){
   const infoF=document.getElementById('f-info-field');if(infoF)infoF.style.display=multiMode?'none':'';
   const hint=document.getElementById('fl-hint');if(hint)hint.style.display=multiMode?'block':'none';
   const lbl=document.getElementById('barcodes-label');if(lbl)lbl.textContent=multiMode?'Вкусы и штрихкоды':'Штрихкоды (можно несколько — для разных вкусов с одной ценой)';
+  const qf=document.getElementById('f-qty');if(qf&&qf.parentElement)qf.parentElement.style.display=multiMode?'none':'';
   const addb=document.getElementById('barcode-add-btn');if(addb)addb.textContent=multiMode?'＋ Ещё вкус':'＋ Добавить штрихкод';
   if(multiMode&&!keepRows){while(currentBarcodes.length<5)currentBarcodes.push({bid:'tmp_'+Date.now()+'_'+Math.random().toString(36).slice(2),value:'',flavor:''});}
   renderBarcodeRows();
@@ -3163,6 +3164,7 @@ function updatePriceField(bid,value){
 function updateQtyField(bid,value){
   const b=currentBarcodes.find(x=>x.bid===bid);if(b)b.qty=value;
 }
+document.addEventListener('input',e=>{if(multiMode&&e.target&&e.target.id==='f-price'){const ph=e.target.value||'Цена ₸';document.querySelectorAll('.fl-price').forEach(i=>{i.placeholder=ph;});}});
 const escAttr=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 function renderBarcodeRows(){
   const list=document.getElementById('barcodes-list');if(!list)return;
@@ -3170,11 +3172,11 @@ function renderBarcodeRows(){
     const cnt={};currentBarcodes.forEach(b=>{const v=(b.value||'').trim();if(v)cnt[v]=(cnt[v]||0)+1;});
     list.innerHTML=currentBarcodes.map((b,i)=>{
       const v=(b.value||'').trim(),dup=v&&cnt[v]>1;
-      return `<div class="fl-row${dup?' dup':''}"><div class="fl-num">${i+1}</div><div class="fl-fields"><input type="text" data-gun="flrow" data-bid="${b.bid}" data-fl="${b.bid}" placeholder="Вкус" value="${escAttr(b.flavor)}" oninput="updateFlavorField('${b.bid}',this.value)"><input type="text" inputmode="numeric" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод — сканируй" value="${escAttr(b.value)}" oninput="updateBarcodeField('${b.bid}',this.value)"><div class="fl-two"><input type="number" inputmode="decimal" class="fl-price" placeholder="Цена ₸" value="${escAttr(b.price)}" oninput="updatePriceField('${b.bid}',this.value)"><input type="number" inputmode="decimal" class="fl-qty" placeholder="Остаток шт" value="${escAttr(b.qty)}" oninput="updateQtyField('${b.bid}',this.value)"></div></div>${v&&(b.flavor||'').trim()?'<span class="fl-ok">✓</span>':''}<button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`;
+      return `<div class="fl-row${dup?' dup':''}"><div class="fl-num">${i+1}</div><div class="fl-fields"><input type="text" data-gun="flrow" data-bid="${b.bid}" data-fl="${b.bid}" placeholder="Вкус" value="${escAttr(b.flavor)}" oninput="updateFlavorField('${b.bid}',this.value)"><input type="text" inputmode="numeric" data-gun="bcrow" data-bid="${b.bid}" placeholder="Штрихкод — сканируй" value="${escAttr(b.value)}" oninput="updateBarcodeField('${b.bid}',this.value)"><div class="fl-two"><input type="number" inputmode="decimal" class="fl-price" placeholder="${escAttr(document.getElementById('f-price').value)||'Цена ₸'}" value="${escAttr(b.price)}" oninput="updatePriceField('${b.bid}',this.value)"><input type="number" inputmode="decimal" class="fl-qty" placeholder="Остаток шт" value="${escAttr(b.qty)}" oninput="updateQtyField('${b.bid}',this.value)"></div></div>${v&&(b.flavor||'').trim()?'<span class="fl-ok">✓</span>':''}<button type="button" class="barcode-row-scan" title="Сканировать" onclick="scanBarcodeIntoForm('${b.bid}')">📷</button><button type="button" class="barcode-row-del" onclick="removeBarcodeRow('${b.bid}')">🗑</button></div>`;
     }).join('');
     const n=currentBarcodes.filter(b=>(b.value||'').trim()||(b.flavor||'').trim()).length;
     const sb=document.getElementById('save-btn');
-    if(sb&&!editingId&&!sb.disabled)sb.textContent=n>1?'Добавить товар ('+n+' вкусов)':'Добавить товар';
+    if(sb&&!editingId&&!sb.disabled)sb.textContent=n>1?'Добавить '+n+' товаров':'Добавить товар';
     return;
   }
   const sb0=document.getElementById('save-btn');if(sb0&&!editingId&&!sb0.disabled)sb0.textContent='Добавить товар';
@@ -3273,60 +3275,55 @@ async function saveProduct(){
   const price=parseFloat(priceRaw);
   const catId=document.getElementById('f-cat').value;
   const validVariants=currentVariants.filter(v=>v.weight&&v.price!==''&&!isNaN(parseFloat(v.price)));
-  const validRows=currentBarcodes.filter(b=>(b.value||'').trim());
-  const validBarcodes=validRows.map(b=>b.value.trim());
+  const validBarcodes=currentBarcodes.map(b=>(b.value||'').trim()).filter(Boolean);
+  const num=v=>{const r=parseFloat(String(v==null?'':v).replace(',','.'));return isNaN(r)?null:r};
+  const rowPrice=b=>{const r=num(b.price);return r!=null?r:price};
+  // режим «Несколько вкусов»: каждый вкус = отдельный товар со своим штрихкодом, ценой и остатком
+  const multiRows=multiMode?currentBarcodes.filter(b=>(b.value||'').trim()||(b.flavor||'').trim()):[];
   if(multiMode){
-    const lone=currentBarcodes.find(b=>!(b.value||'').trim()&&(b.flavor||'').trim());
-    if(lone){showToast('У вкуса «'+lone.flavor.trim()+'» нет штрихкода');return;}
+    if(!multiRows.length){showToast('Добавьте хотя бы один вкус');return;}
     if(new Set(validBarcodes).size!==validBarcodes.length){showToast('В списке есть одинаковые штрихкоды');return;}
+    const used=validBarcodes.find(c=>Object.entries(window._products||{}).some(([id,p])=>id!==editingId&&productHasBarcode(p,c)));
+    if(used){showToast('Штрихкод '+used+' уже привязан к другому товару');return;}
   }
-  const rowPrice=b=>{const r=parseFloat(String(b.price==null?'':b.price).replace(',','.'));return isNaN(r)?price:r};
-  const rowsPriced=multiMode&&validRows.length>0&&validRows.every(b=>!isNaN(rowPrice(b)));
   if(!name){showToast('Введите название!');return;}
-  if(!validVariants.length&&isNaN(price)&&!rowsPriced){showToast(multiMode?'Укажите общую цену или цену у каждого вкуса':'Заполните цену или добавьте варианты!');return;}
+  if(multiMode){
+    if(multiRows.some(b=>isNaN(rowPrice(b)))){showToast('Укажите общую цену или цену у каждого вкуса');return;}
+  }else if(!validVariants.length&&isNaN(price)){showToast('Заполните цену или добавьте варианты!');return;}
   const btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Сохранение...';
   let imageUrl=editingId&&window._products[editingId]?window._products[editingId].imageUrl||null:null;
   if(selFile){try{imageUrl=await uploadCloudinary(selFile);}catch(err){showToast('Ошибка фото: '+err.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
   else if(pendingLookupImageUrl){imageUrl=pendingLookupImageUrl;}
+  if(multiMode){
+    try{
+      const sharedInfo=document.getElementById('f-info').value.trim();
+      let n=0;
+      for(let i=0;i<multiRows.length;i++){
+        const b=multiRows[i],code=(b.value||'').trim(),fl=(b.flavor||'').trim(),q=num(b.qty);
+        const keep=(i===0&&editingId&&window._products[editingId])||{};
+        const d={name,weight,info:fl||sharedInfo,price:rowPrice(b),catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:q!=null?q:(keep.qty||0),supplier:keep.supplier||null,cost:keep.cost!=null?keep.cost:null,updatedAt:Date.now(),barcodes:code?{b0:code}:null,barcode:code||null,flavors:null,variants:null};
+        if(i===0&&editingId)await window._set(window._ref(window._db,'products/'+editingId),d);
+        else await window._set(window._push(window._ref(window._db,'products')),d);
+        n++;
+      }
+      showToast(n>1?'Добавлено товаров: '+n+' ✓':'Товар добавлен ✓');
+      document.getElementById('prod-modal').classList.remove('open');
+    }catch(e){showToast('Ошибка: '+e.message);btn.disabled=false;btn.textContent='Сохранить';}
+    return;
+  }
   const qtyRaw=parseFloat(document.getElementById('f-qty').value);
   const oldQty=editingId&&window._products[editingId]?window._products[editingId].qty:0;
   const oldP=(editingId&&window._products[editingId])||{};
   const data={name,weight,info:document.getElementById('f-info').value.trim(),price:isNaN(price)?0:price,catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:isNaN(qtyRaw)?(oldQty||0):qtyRaw,supplier:oldP.supplier||null,cost:oldP.cost!=null?oldP.cost:null,updatedAt:Date.now()};
-  const applyRows=(d,rows)=>{
-    const bcs=rows.map(b=>b.value.trim());
-    if(bcs.length){
-      const barcodesObj={};
-      bcs.forEach((v,i)=>{barcodesObj['b'+i]=v;});
-      d.barcodes=barcodesObj;
-      d.barcode=bcs[0]; // держим для обратной совместимости со старым кодом
-    }else{
-      d.barcodes=null;d.barcode=null;
-    }
-    d.flavors=null;
-    if(multiMode&&bcs.length){
-      const fo={};
-      rows.forEach((b,i)=>{const f=(b.flavor||'').trim();if(f)fo['b'+i]=f;});
-      if(Object.keys(fo).length){
-        d.flavors=fo;
-        d.info=Object.values(fo).join(', ');
-      }
-    }
-  };
-  applyRows(data,validRows);
-  const rowQtySum=rows=>{let any=false,s=0;rows.forEach(b=>{const q=parseFloat(String(b.qty==null?'':b.qty).replace(',','.'));if(!isNaN(q)){any=true;s+=q;}});return any?Math.round(s*1000)/1000:null;};
-  if(multiMode){const qs=rowQtySum(validRows);if(qs!=null)data.qty=qs;}
-  let priceGroups=[];
-  if(multiMode&&rowsPriced&&!validVariants.length){
-    const m=new Map();
-    validRows.forEach(b=>{const k=rowPrice(b);if(!m.has(k))m.set(k,[]);m.get(k).push(b);});
-    m.forEach((rows,k)=>priceGroups.push({price:k,rows}));
-    data.price=priceGroups[0].price;
-    if(priceGroups.length>1){
-      applyRows(data,priceGroups[0].rows);
-      const q0=rowQtySum(priceGroups[0].rows);
-      data.qty=q0!=null?q0:(isNaN(qtyRaw)?(oldQty||0):qtyRaw);
-    }
+  if(validBarcodes.length){
+    const barcodesObj={};
+    validBarcodes.forEach((v,i)=>{barcodesObj['b'+i]=v;});
+    data.barcodes=barcodesObj;
+    data.barcode=validBarcodes[0]; // держим для обратной совместимости со старым кодом
+  }else{
+    data.barcodes=null;data.barcode=null;
   }
+  data.flavors=null;
   if(validVariants.length){
     const variantsObj={};
     validVariants.forEach(v=>{
@@ -3343,15 +3340,6 @@ async function saveProduct(){
   try{
     if(editingId){await window._set(window._ref(window._db,'products/'+editingId),data);showToast('Товар обновлён ✓');}
     else{const nr=window._push(window._ref(window._db,'products'));await window._set(nr,data);showToast('Товар добавлен ✓');}
-    if(priceGroups.length>1){
-      // разные цены → по одной карточке на каждую цену (остальные группы — новые товары, остаток = сумма их вкусов)
-      for(const g of priceGroups.slice(1)){
-        const d2={...data,price:g.price,qty:rowQtySum(g.rows)||0,variants:null,info:document.getElementById('f-info').value.trim()};
-        applyRows(d2,g.rows);
-        await window._set(window._push(window._ref(window._db,'products')),d2);
-      }
-      showToast((editingId?'Обновлён 1 товар, добавлено ':'Добавлено товаров: ')+(editingId?priceGroups.length-1:priceGroups.length)+(editingId?' новых':'')+' (по числу цен) ✓');
-    }
     document.getElementById('prod-modal').classList.remove('open');
   }catch(e){showToast('Ошибка: '+e.message);btn.disabled=false;btn.textContent='Сохранить';}
 }
