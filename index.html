@@ -2957,6 +2957,7 @@ function renderCatsHome(){
     html+=`<div class="cat-home-card" onclick="switchView('products','${id}','${c.name}')"><div class="cat-card-img">${imgContent}</div><div class="cat-card-body"><div class="cat-card-name">${c.name}</div><div class="cat-card-count">${cnt} товаров</div></div><button class="cat-card-edit" onclick="event.stopPropagation();openCatModal('${id}',null)">✏️</button></div>`;
   });
   html+=`<div class="cat-home-card all-card" onclick="switchView('products','all','Все товары')"><div class="cat-card-img"><span class="cat-card-emoji">🛒</span></div><div class="cat-card-body"><div class="cat-card-name">Все товары</div><div class="cat-card-count">${Object.keys(prods).length} товаров</div></div></div>`;
+  html+=`<div class="cat-home-card" onclick="sortOpen()"><div class="cat-card-img"><span class="cat-card-emoji">✨</span></div><div class="cat-card-body"><div class="cat-card-name">Рассортировать</div><div class="cat-card-count">каталог с ИИ</div></div></div>`;
   html+=`<div class="cat-home-card add-cat-card" onclick="openCatModal(null,null)"><div class="cat-card-img"><span style="font-size:36px;color:#ccc">＋</span></div><div class="cat-card-body"><div class="cat-card-name" style="color:#bbb">Добавить</div><div class="cat-card-count">категорию</div></div></div>`;
   grid.innerHTML=html;buildCatSelect();
 }
@@ -4103,6 +4104,151 @@ window.switchView=switchView;window.goBack=goBack;window.onAddBtn=onAddBtn;windo
 window.onHomeSearch=onHomeSearch;window.onHeaderSearch=onHeaderSearch;
 window.installApp=installApp;
 window.selectSubcat=selectSubcat;window.openCatModalAsSub=openCatModalAsSub;
+
+/* ---------- ИИ-сортировка каталога: категории и подкатегории ---------- */
+let sortPlan=null,sortOpenIds=new Set(),sortBusy=false;
+const sEsc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function sortOv(html){
+  let o=document.getElementById('sort-ov');
+  if(!o){o=document.createElement('div');o.id='sort-ov';o.style.cssText='position:fixed;inset:0;z-index:9999;background:#17130f;color:#f3ead9;overflow:auto;padding:16px;font-family:inherit';document.body.appendChild(o)}
+  const y=o.scrollTop;o.innerHTML='<div style="max-width:720px;margin:0 auto">'+html+'</div>';o.scrollTop=y;
+}
+const sBtn='border:0;border-radius:12px;padding:13px;font-weight:800;font-size:15px;cursor:pointer;width:100%;';
+const sGold=sBtn+'background:#d9a94a;color:#17130f;',sGhost=sBtn+'background:#2a231b;color:#d9a94a;border:1px solid #3a3025;';
+function sortClose(){const o=document.getElementById('sort-ov');if(o)o.remove();sortPlan=null}
+async function sortAI(system,user,max){
+  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:max||4096,json:true,system,messages:[{role:'user',content:user}]})});
+  const j=await r.json();
+  if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
+  const txt=(j.content&&j.content[0]&&j.content[0].text)||'';
+  const m=txt.replace(/```json|```/g,'').match(/\{[\s\S]*\}/);
+  if(!m)throw new Error('ИИ вернул непонятный ответ');
+  try{return JSON.parse(m[0])}catch(e){throw new Error('не удалось разобрать ответ ИИ')}
+}
+function sortOpen(){
+  if(!AI_URL){showToast('ИИ не подключён');return}
+  const n=Object.keys(window._products||{}).length;
+  sortOv(`<h2 style="margin:6px 0 10px">✨ Сортировка каталога</h2>
+  <div style="color:#b3a58c;line-height:1.5;margin-bottom:14px">ИИ посмотрит все ${n} товаров и предложит категории и подкатегории. Ничего не изменится, пока вы не нажмёте «Применить». Перед применением сайт сохранит копию, и сортировку можно будет откатить.</div>
+  <button style="${sGold}" onclick="sortRun()">Начать</button>
+  <button style="${sGhost};margin-top:8px" onclick="sortUndo()">↩ Откатить последнюю сортировку</button>
+  <button style="${sGhost};margin-top:8px" onclick="sortClose()">Закрыть</button>`);
+}
+async function sortRun(){
+  if(sortBusy)return;sortBusy=true;
+  try{
+    const P=window._products||{},C=window._categories||{};
+    const ids=Object.keys(P).filter(id=>P[id]&&P[id].name);
+    if(!ids.length){showToast('Каталог пуст');sortOpen();return}
+    const line=id=>{const p=P[id];return [p.name,p.weight,p.info].filter(Boolean).join(' | ').slice(0,90)};
+    sortOv('<h2>⏳ Думаю…</h2><div id="sort-st" style="color:#b3a58c">Составляю структуру категорий</div>');
+    const st=t=>{const e=document.getElementById('sort-st');if(e)e.textContent=t};
+    const exist=Object.entries(C).filter(([,c])=>!c.parentId).map(([id,c])=>c.name+(Object.values(C).filter(x=>x.parentId===id).length?' ('+Object.values(C).filter(x=>x.parentId===id).map(x=>x.name).join(', ')+')':'')).join('; ')||'нет';
+    const sys1='Ты помогаешь владельцу продуктового магазина в Казахстане разложить каталог. Придумай удобное дерево: категории и подкатегории (например «Молочные продукты» → Молоко, Кефир, Сыры). 8–25 категорий, у категории 0–10 подкатегорий (подкатегории только там, где товаров достаточно много). Названия короткие, по-русски, без дублей. Если подходят существующие категории магазина, оставь их названия. Верни ТОЛЬКО JSON: {"tree":[{"n":"категория","e":"один эмодзи","s":["подкатегория",...]}]}';
+    const names=ids.map(line).join('\n');
+    const t1=await sortAI(sys1,'Существующие категории: '+exist+'\n\nТовары (название | объём | доп. инфо):\n'+names.slice(0,60000),3000);
+    const tree=(Array.isArray(t1.tree)?t1.tree:[]).filter(x=>x&&x.n).map(x=>({n:String(x.n).trim(),e:x.e||'🗂️',s:(Array.isArray(x.s)?x.s:[]).map(v=>String(v).trim()).filter(Boolean)}));
+    if(!tree.length)throw new Error('ИИ не предложил категории');
+    if(!tree.some(x=>x.n==='Другое'))tree.push({n:'Другое',e:'📦',s:[]});
+    const assign={},B=60;
+    const treeTxt=tree.map(x=>x.n+(x.s.length?': '+x.s.join(' / '):'')).join('\n');
+    const sys2='Разложи товары по готовому дереву категорий. Для каждого товара выбери категорию из дерева и, если у неё есть подкатегории и одна подходит, подкатегорию. Названия бери ТОЛЬКО из дерева, дословно. Если ничего не подходит — категория «Другое». Верни ТОЛЬКО JSON: {"a":[[номер_товара,"категория","подкатегория или пустая строка"],...]} — по одной записи на каждый товар из списка.';
+    for(let i=0;i<ids.length;i+=B){
+      st('Раскладываю товары: '+Math.min(i+B,ids.length)+' из '+ids.length);
+      const chunk=ids.slice(i,i+B);
+      const r=await sortAI(sys2,'Дерево:\n'+treeTxt+'\n\nТовары:\n'+chunk.map((id,k)=>(k+1)+'. '+line(id)).join('\n'),4096);
+      (Array.isArray(r.a)?r.a:[]).forEach(row=>{
+        if(!Array.isArray(row))return;const id=chunk[(parseInt(row[0])||0)-1];if(!id)return;
+        let ci=tree.findIndex(x=>x.n.toLowerCase()===String(row[1]||'').trim().toLowerCase());
+        if(ci<0)ci=tree.findIndex(x=>x.n==='Другое');
+        const sn=String(row[2]||'').trim().toLowerCase();let si=sn?tree[ci].s.findIndex(x=>x.toLowerCase()===sn):-1;
+        assign[id]={c:ci,s:si};
+      });
+    }
+    ids.forEach(id=>{if(!assign[id])assign[id]={c:tree.findIndex(x=>x.n==='Другое'),s:-1}});
+    sortPlan={tree,assign,ids,delEmpty:true};sortOpenIds=new Set();sortRender();
+  }catch(e){
+    sortOv(`<h2>Не получилось</h2><div style="color:#e08a6a;margin:10px 0">${sEsc(e.message||e)}</div><button style="${sGold}" onclick="sortOpen()">Назад</button>`);
+  }finally{sortBusy=false}
+}
+function sortSet(id,v){const [c,s]=v.split('|').map(Number);sortPlan.assign[id]={c,s};sortRender()}
+function sortTog(k,el){if(el.open)sortOpenIds.add(k);else sortOpenIds.delete(k)}
+function sortRender(){
+  const {tree,assign,ids}=sortPlan,P=window._products||{};
+  const opts=tree.map((x,ci)=>[`<option value="${ci}|-1">${sEsc(x.n)}</option>`].concat(x.s.map((sn,si)=>`<option value="${ci}|${si}">${sEsc(x.n)} › ${sEsc(sn)}</option>`)).join('')).join('');
+  const item=id=>{const p=P[id],a=assign[id];return `<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #2a231b"><div style="flex:1;min-width:0;font-size:14px">${sEsc(p.name)}<div style="color:#b3a58c;font-size:12px">${sEsc([p.weight,p.info].filter(Boolean).join(' · '))}</div></div><select onchange="sortSet('${id}',this.value)" style="max-width:48%;background:#2a231b;color:#f3ead9;border:1px solid #3a3025;border-radius:8px;padding:6px;font-size:13px">${opts.replace(`value="${a.c}|${a.s}"`,`value="${a.c}|${a.s}" selected`)}</select></div>`};
+  const grp=(k,title,list,ind)=>list.length?`<details ${sortOpenIds.has(k)?'open':''} ontoggle="sortTog('${k}',this)" style="background:#221c16;border:1px solid #3a3025;border-radius:12px;padding:10px 12px;margin:${ind?'6px 0 0 14px':'8px 0'}"><summary style="cursor:pointer;font-weight:700">${title} <span style="color:#d9a94a">${list.length}</span></summary>${list.map(item).join('')}</details>`:'';
+  let html='';
+  tree.forEach((x,ci)=>{
+    const all=ids.filter(id=>assign[id].c===ci);if(!all.length)return;
+    const direct=all.filter(id=>assign[id].s<0);
+    html+=`<div style="margin-bottom:10px"><div style="font-size:17px;font-weight:800;margin:12px 0 2px">${sEsc(x.e)} ${sEsc(x.n)} <span style="color:#d9a94a">${all.length}</span></div>`+
+      x.s.map((sn,si)=>grp(ci+'_'+si,'↳ '+sEsc(sn),ids.filter(id=>assign[id].c===ci&&assign[id].s===si),1)).join('')+
+      grp(ci+'_d',x.s.length?'Без подкатегории':'Товары',direct,x.s.length?1:0)+`</div>`;
+  });
+  sortOv(`<h2 style="margin:6px 0 4px">✨ Предложение ИИ</h2><div style="color:#b3a58c;margin-bottom:10px">Раскройте группу и поменяйте категорию у любого товара. Потом нажмите «Применить».</div>${html}
+  <label style="display:flex;gap:8px;align-items:center;margin:14px 0;color:#b3a58c"><input type="checkbox" ${sortPlan.delEmpty?'checked':''} onchange="sortPlan.delEmpty=this.checked"> Удалить старые пустые категории</label>
+  <div style="position:sticky;bottom:0;background:#17130f;padding:10px 0;display:grid;grid-template-columns:1fr 1.6fr;gap:8px"><button style="${sGhost}" onclick="sortClose()">Отмена</button><button style="${sGold}" onclick="sortApply()">Применить</button></div>`);
+}
+async function sortApply(){
+  if(sortBusy||!sortPlan)return;
+  if(!confirm('Применить сортировку? Копия старых категорий сохранится, можно откатить.'))return;
+  sortBusy=true;
+  try{
+    const {tree,assign,ids,delEmpty}=sortPlan,P=window._products||{},C=window._categories||{},R=p=>window._ref(window._db,p);
+    const say=t=>sortOv('<h2>⏳ Применяю…</h2><div style="color:#b3a58c">'+t+'</div>');
+    say('Сохраняю копию');
+    const bk={ts:Date.now(),categories:C,productCats:{}};Object.entries(P).forEach(([id,p])=>{bk.productCats[id]=p.catId||''});
+    await window._set(R('categoriesBackup/last'),bk);
+    // создать/найти категории
+    const topId={},subId={};
+    const needC=new Set(),needS=new Set();ids.forEach(id=>{const q=assign[id];needC.add(q.c);if(q.s>=0)needS.add(q.c+'_'+q.s)});
+    for(let ci=0;ci<tree.length;ci++){
+      const x=tree[ci];if(!needC.has(ci))continue;
+      let id=Object.keys(C).find(k=>!C[k].parentId&&String(C[k].name||'').toLowerCase()===x.n.toLowerCase());
+      if(!id){const nr=window._push(R('categories'));id=nr.key;await window._set(nr,{name:x.n,emoji:x.e||'🗂️',imageUrl:null})}
+      topId[ci]=id;
+      for(let si=0;si<x.s.length;si++){
+        if(!needS.has(ci+'_'+si))continue;
+        let sid=Object.keys(C).find(k=>C[k].parentId===id&&String(C[k].name||'').toLowerCase()===x.s[si].toLowerCase());
+        if(!sid){const nr=window._push(R('categories'));sid=nr.key;await window._set(nr,{name:x.s[si],emoji:x.e||'🗂️',imageUrl:null,parentId:id})}
+        subId[ci+'_'+si]=sid;
+      }
+    }
+    let n=0;const used=new Set();
+    for(const id of ids){
+      const a=assign[id],cid=a.s>=0?subId[a.c+'_'+a.s]:topId[a.c];if(!cid)continue;
+      used.add(cid);
+      if(P[id].catId!==cid)await window._set(R('products/'+id+'/catId'),cid);
+      n++;if(n%20===0)say('Товаров: '+n+' из '+ids.length);
+    }
+    let del=0;
+    if(delEmpty){
+      const keep=new Set();
+      used.forEach(k=>{keep.add(k);const pc=(C[k]||{}).parentId;if(pc)keep.add(pc);const t=Object.values(subId).includes(k)?Object.keys(subId).find(z=>subId[z]===k):null;if(t)keep.add(topId[t.split('_')[0]])});
+      Object.keys(P).filter(id=>!ids.includes(id)).forEach(id=>{const c=P[id].catId;if(c){keep.add(c);if((C[c]||{}).parentId)keep.add(C[c].parentId)}});
+      for(const k of Object.keys(C)){
+        if(!keep.has(k)){await window._remove(R('categories/'+k));del++}
+      }
+    }
+    sortPlan=null;
+    sortOv(`<h2>✅ Готово</h2><div style="color:#b3a58c;margin:10px 0;line-height:1.5">Разложено товаров: ${n}. Удалено пустых старых категорий: ${del}.<br>Если не нравится, откройте «Рассортировать» → «Откатить».</div><button style="${sGold}" onclick="sortClose()">Закрыть</button>`);
+  }catch(e){
+    sortOv(`<h2>Ошибка</h2><div style="color:#e08a6a;margin:10px 0">${sEsc(e.message||e)}</div><div style="color:#b3a58c">Копия старых категорий сохранена, можно откатить.</div><button style="${sGold};margin-top:10px" onclick="sortOpen()">Назад</button>`);
+  }finally{sortBusy=false}
+}
+async function sortUndo(){
+  try{
+    const R=p=>window._ref(window._db,p),snap=await window._get(R('categoriesBackup/last')),bk=snap.val();
+    if(!bk){showToast('Копии нет');return}
+    if(!confirm('Вернуть категории и раскладку товаров как было до сортировки?'))return;
+    await window._set(R('categories'),bk.categories||null);
+    for(const [id,c] of Object.entries(bk.productCats||{})){if((window._products[id]||{}).catId!==(c||undefined)&&window._products[id])await window._set(R('products/'+id+'/catId'),c||null)}
+    await window._remove(R('categoriesBackup/last'));
+    sortClose();showToast('Откатил ✓');
+  }catch(e){showToast('Ошибка: '+e.message)}
+}
+window.sortOpen=sortOpen;window.sortRun=sortRun;window.sortSet=sortSet;window.sortTog=sortTog;window.sortApply=sortApply;window.sortUndo=sortUndo;window.sortClose=sortClose;
 window.openCatModal=openCatModal;window.saveCategory=saveCategory;window.deleteCategory=deleteCategory;
 window.handleCatFile=handleCatFile;window.clearCatPhoto=clearCatPhoto;
 window.openProductModal=openProductModal;window.saveProduct=saveProduct;window.deleteProduct=deleteProduct;
