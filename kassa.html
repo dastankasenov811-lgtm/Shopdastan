@@ -138,7 +138,10 @@ let cart=load(K_CART,[]),sel=0,typed='',amt='',picked=false,orig=1,q='',res=[],r
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(n).toLocaleString('ru-RU')+' ₸';
-const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+// время берём не с часов компьютера (они могут сбиться), а с сервера; часовой пояс Алматы UTC+5
+let clockOff=0;
+const nowMs=()=>Date.now()+clockOff;
+const today=()=>new Date(nowMs()+5*3600000).toISOString().slice(0,10);
 const lineSum=x=>Math.round((Number(x.price)||0)*(Number(x.qty)||0));
 const hasCode=(p,c)=>String(p.barcode||'')===c||(!!p.barcodes&&Object.values(p.barcodes).map(String).includes(c));
 const findCode=c=>Object.keys(P).find(id=>P[id]&&hasCode(P[id],c));
@@ -200,7 +203,7 @@ function liveSync(){
   liveT=setTimeout(()=>{
     if(!online||!window.KDB)return;
     let o=null;
-    if(cart.length)o={state:'sale',ts:Date.now(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
+    if(cart.length)o={state:'sale',ts:nowMs(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
     else if(liveDone)o={state:'done',ts:liveDone.ts,total:liveDone.total};
     const key=JSON.stringify(o&&Object.assign({},o,{ts:0}));
     if(key===lastLive)return;lastLive=key;
@@ -208,11 +211,11 @@ function liveSync(){
   },120);
 }
 let lastErr='';
-const BUILD='v5 19.12 17:55';
+const BUILD='v6 19.12 18:10';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
-  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+' · '+BUILD;
+  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+' · '+BUILD+' · '+today().slice(8)+'.'+today().slice(5,7);
   let er=$('err');if(!er){er=document.createElement('div');er.id='err';er.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9;background:#7a2a1a;color:#fff;font:700 18px sans-serif;padding:8px 16px;text-align:center';document.body.appendChild(er)}
   er.style.display=lastErr?'block':'none';er.textContent=lastErr?'ОШИБКА ОТПРАВКИ: '+lastErr+' (чеков в очереди: '+n+')':'';
   el.className=online?'':'warn';
@@ -296,14 +299,14 @@ function reset(){lastId='';cart=[];sel=0;typed='';amt='';picked=false;q='';res=[
 function finish(){
   const items=taken();if(!items.length){beep(false);return}
   const total=items.reduce((a,x)=>a+Math.round(x.price*x.qty),0),cogs=Math.round(items.reduce((a,x)=>a+x.cost*x.qty,0));
-  push({kind:'sale',id:newId(),date:today(),ts:Date.now(),total,cogs,items,note:items.map(x=>x.name+' '+x.qty+'шт по '+x.price).join('\n')});
-  liveDone={total,ts:Date.now()};setTimeout(()=>{liveDone=null;liveSync()},8000);
+  push({kind:'sale',id:newId(),date:today(),ts:nowMs(),total,cogs,items,note:items.map(x=>x.name+' '+x.qty+'шт по '+x.price).join('\n')});
+  liveDone={total,ts:nowMs()};setTimeout(()=>{liveDone=null;liveSync()},8000);
   reset();beep(true);showDone('Продажа записана',money(total));render();flush();
 }
 function forSelf(){
   if(q||amt||!cart.length)return;
   const items=taken().filter(x=>x.productId);if(!items.length){beep(false);return}
-  push({kind:'self',id:newId(),date:today(),ts:Date.now(),items});
+  push({kind:'self',id:newId(),date:today(),ts:nowMs(),items});
   const n=Math.round(items.reduce((a,x)=>a+x.qty,0)*1000)/1000;
   reset();beep(true);showDone('Взяли для себя','товаров: '+n+' · списаны со склада');render();flush();
 }
@@ -439,6 +442,7 @@ onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
 // статус «онлайн» не дёргается от коротких обрывов: «нет сети» показываем, только если связи нет 6+ секунд
 let offT=0,lastOn=Date.now();
+onValue(R('.info/serverTimeOffset'),s=>{clockOff=Number(s.val())||0;render()});
 onValue(R('.info/connected'),s=>{
   if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;lastLive='';render()}if(gotProducts)flush()}
   else{clearTimeout(offT);offT=setTimeout(()=>{online=false;render()},6000)}
