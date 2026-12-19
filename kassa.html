@@ -207,10 +207,12 @@ function liveSync(){
     window.KDB.live(o);
   },120);
 }
+let lastErr='';
+const BUILD='v3 19.12 17:40';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
-  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''));
+  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+(lastErr?' · ОШИБКА: '+lastErr:'')+' · '+BUILD;
   el.className=online?'':'warn';
 }
 
@@ -312,8 +314,9 @@ async function flush(){
   try{
     let a=load(K_Q,[]);
     while(a.length){
-      try{await window.KDB.send(a[0])}catch(e){console.log('kassa send',e);break}
+      try{await window.KDB.send(a[0])}catch(e){console.log('kassa send',e);lastErr=String(e&&e.message||e).slice(0,70);break}
       a=load(K_Q,[]).filter(x=>x.id!==a[0].id);save(K_Q,a);
+      lastErr='';
     }
   }finally{flushing=false;render()}
 }
@@ -419,7 +422,7 @@ async function send(rec){
 }
 
 let gotProducts=false;
-window.KDB={send,live:o=>set(R('live'),o).catch(()=>{})};
+window.KDB={send,live:o=>set(R('live'),o).catch(e=>{lastErr='live: '+String(e&&e.message||e).slice(0,50);netBadge()})};
 onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;save(K_P,P);render();flush()});
 onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
