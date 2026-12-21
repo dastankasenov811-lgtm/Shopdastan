@@ -233,7 +233,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v7';
+const BUILD='v8';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -327,7 +327,8 @@ function finish(){
 }
 function forSelf(){
   if(q||amt||!cart.length)return;
-  const items=taken().filter(x=>x.productId);if(!items.length){beep(false);return}
+  const items=taken().filter(x=>x.productId).map(x=>Object.assign(x,{cost:x.cost>0?x.cost:x.price}));   // нет закупочной цены → считаем по цене продажи
+  if(!items.length){beep(false);return}
   push({kind:'self',id:newId(),date:today(),ts:nowMs(),items});
   const n=Math.round(items.reduce((a,x)=>a+x.qty,0)*1000)/1000;
   reset();beep(true);showDone('Взяли для себя','товаров: '+n+' · списаны со склада');render();flush();
@@ -396,7 +397,8 @@ document.addEventListener('keydown',e=>{
   shiftAlone=false;
   if(confirming){e.preventDefault();confirming=false;render();return}
   if(e.code==='NumpadAdd'||e.code==='NumpadSubtract'){e.preventDefault();if(!q&&!amt&&cart.length)step(sel,e.code==='NumpadAdd'?1:-1);return}
-  if(k.length===1&&(k!==' '||q||burst.length)){e.preventDefault();burst.push({ch:k,top:/^Digit/.test(e.code||'')});clearTimeout(bt);bt=setTimeout(flushBurst,70);return}
+  if(k===' '&&!q&&document.activeElement&&document.activeElement!==document.body)document.activeElement.blur();
+  if(k.length===1&&(k!==' '||q)){e.preventDefault();burst.push({ch:k,top:/^Digit/.test(e.code||'')});clearTimeout(bt);bt=setTimeout(flushBurst,70);return}
   if(!['Enter',' ','Tab','ArrowUp','ArrowDown','Backspace','Delete','Escape'].includes(k))return;
   e.preventDefault();
   if(flushBurst()&&(k==='Enter'||k==='Tab'))return;

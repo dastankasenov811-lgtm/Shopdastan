@@ -2023,7 +2023,7 @@ function scrHist(){
 let wf={kind:'self',pid:'',reason:'Для себя'};
 function woForm(kind){wf={kind,pid:'',reason:kind==='self'?'Для себя':'Брак'};woFormShow()}
 function woFormShow(){
-  const p=R.products[wf.pid],cost=p?((costMap()[wf.pid]||{}).cost||0):0;
+  const p=R.products[wf.pid],cost=p?((costMap()[wf.pid]||{}).cost||Number(p.price)||0):0;
   modal(`<h3>${wf.kind==='self'?'Для себя':'Убыток'}</h3>
   ${p?`<div class="n"><b>${esc(p.name)}</b><button class="chip" onclick="wf.pid='';woFormShow()">✕</button></div><div class="muted">${esc([p.weight,p.info].filter(Boolean).join(' · '))}${p.weight||p.info?' · ':''}остаток ${Number(p.qty)||0} шт · закупка ${cost?money(cost):'не указана'}</div>`
    :`<label>Товар</label><input id="wf_s" placeholder="🔍 Название или штрихкод" oninput="wfSearch(this.value)"><div id="wf_res"></div>`}
@@ -2042,13 +2042,13 @@ function wfSearch(v){
 function wfPv(){
   const el=$('#wf_pv');if(!el)return;const p=R.products[wf.pid],q=parseFloat(($('#wf_q')||{}).value)||0;
   if(!p){el.textContent='';return}
-  const cost=(costMap()[wf.pid]||{}).cost||0,cur=Number(p.qty)||0;
-  el.innerHTML=`Расход: <b class="bad">−${money(Math.round(cost*q))}</b> · остаток ${cur} → <b>${Math.round((cur-q)*1000)/1000}</b>`+(cost?'':'<br>⚠ Закупочная цена неизвестна — расход будет 0.');
+  const cost=(costMap()[wf.pid]||{}).cost||Number(p.price)||0,cur=Number(p.qty)||0;
+  el.innerHTML=`Расход: <b class="bad">−${money(Math.round(cost*q))}</b> · остаток ${cur} → <b>${Math.round((cur-q)*1000)/1000}</b>`+((costMap()[wf.pid]||{}).cost?'':'<br>Закупочной цены нет — считаю по цене продажи.');
 }
 function wfSave(){
   const p=R.products[wf.pid],q=parseFloat($('#wf_q').value)||0;
   if(!p||q<=0){toast('Выберите товар и количество');return}
-  const cost=(costMap()[wf.pid]||{}).cost||0,cur=Number(p.qty)||0,date=$('#wf_d').value||iso(new Date());
+  const cost=(costMap()[wf.pid]||{}).cost||Number(p.price)||0,cur=Number(p.qty)||0,date=$('#wf_d').value||iso(new Date());
   rput('products/'+wf.pid+'/qty',Math.round((cur-q)*1000)/1000);
   put('writeoffs/'+uid(),{date,ts:Date.now(),productId:wf.pid,name:p.name||'',qty:q,cost,loss:Math.round(cost*q),reason:wf.reason});
   closeM();toast('Записано: −'+money(Math.round(cost*q)));render();
