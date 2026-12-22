@@ -103,7 +103,8 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 /* PRODUCTS VIEW */
 #products-view{display:none}
 .grid-wrap{max-width:960px;margin:0 auto;padding:14px 12px 112px}
-.product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:11px}
+.product-grid{columns:150px;column-gap:11px}
+.product-grid>.card{break-inside:avoid;margin:0 0 11px}
 
 /* SUBCATEGORY STRIP inside products view */
 .subcat-strip{background:#20263f;border-bottom:1px solid rgba(232,197,71,.15);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
@@ -3130,7 +3131,7 @@ function renderProducts(){
   const total=prods.length;
   const grid=document.getElementById('product-grid'),empty=document.getElementById('empty-state');
   if(prods.length===0){grid.style.display='none';empty.style.display='block';document.getElementById('empty-text').textContent=search?'Ничего не найдено':'Нет товаров';return;}
-  empty.style.display='none';grid.style.display='grid';grid.innerHTML='';
+  empty.style.display='none';grid.style.display='block';grid.innerHTML='';
   prods.forEach(p=>{
     const card=document.createElement('div');card.className='card';
     let priceHtml=(p.price||0)+' ₸';
@@ -3142,7 +3143,7 @@ function renderProducts(){
       priceHtml=minP===maxP?minP+' ₸':'от '+minP+' ₸';
       variantsHtml=`<div class="card-variants">${vArr.map(v=>`<span class="card-variant-chip">${v.weight||''}</span>`).join('')}</div>`;
     }
-    card.innerHTML=`<div class="card-img">${p.imageUrl?`<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`:`<span class="card-emoji">${p.emoji||'📦'}</span>`}</div><div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${p.weight||'—'}${p.info?' · '+p.info:''}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
+    card.innerHTML=`${p.imageUrl?`<div class="card-img"><img src="${p.imageUrl}" alt="${p.name}" loading="lazy"></div>`:''}<div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${p.weight||'—'}${p.info?' · '+p.info:''}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
     card.onclick=()=>openProductModal(p);grid.appendChild(card);
   });
 }
