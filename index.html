@@ -3695,7 +3695,7 @@ async function aiLookupBarcode(barcode,st){
 function lookupWhy(){
   const st=window._lookupStatus||{ok:[],fail:[],ai:''};
   if(!st.ok.length)return 'Базы товаров не ответили (проверьте интернет). '+(st.ai||'');
-  return 'Открытые базы ответили, но такого штрихкода в них нет. '+(st.ai||'');
+  return 'Открытые базы ответили, но такого штрихкода в них нет. '+(st.ai||'')+(st.nkt?' Нацкаталог: '+st.nkt+'.':'');
 }
 
 async function showBarcodeLookupResult(barcode){
@@ -3713,7 +3713,7 @@ async function showBarcodeLookupResult(barcode){
       <div class="bc-card-body">
         <div class="bc-card-name">${data.name}</div>
         <div class="bc-card-sub">${[data.brand,data.weight,data.info].filter(Boolean).join(' · ')}</div>
-        <div class="bc-card-sub">Штрихкод: ${barcode}${data.source==='ai'?' · найдено через ИИ':''}</div>
+        <div class="bc-card-sub">Штрихкод: ${barcode}${data.source==='ai'?' · найдено через ИИ':data.source==='nkt'?' · из Нацкаталога':''}</div>
         <button class="save-btn" style="margin-top:14px" onclick="applyPendingBarcodeLookup()">➕ Добавить в каталог</button>
       </div>
     </div>`;
