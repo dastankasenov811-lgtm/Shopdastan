@@ -379,6 +379,18 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 </style>
 <style id="theme-dark">
 /* ===== ЕДИНАЯ ТЁМНАЯ ТЕМА (как в «Финансах»): тёплый тёмный фон + золотой акцент ===== */
+.cat-add{display:flex;gap:8px;margin-bottom:10px}
+.cat-add button{flex:1;padding:11px 8px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.cat-add button:first-child:not(:only-child),.cat-add button.gold{border-color:#6b5a1a;background:#3a3016;color:#f5c542}
+#free-modal .cat-add button:first-child{border-color:var(--t-line);background:var(--t-card2);color:var(--t-txt)}
+.cat-add button:disabled{opacity:.5}
+.free-box{width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;background:var(--t-card);color:var(--t-txt);border-radius:20px 20px 0 0;padding:16px}
+.free-search{width:100%;box-sizing:border-box;margin:10px 0;padding:11px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px}
+#free-list{overflow-y:auto;flex:1;min-height:80px}
+.free-item{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--t-line);cursor:pointer}
+.free-item input{width:20px;height:20px;accent-color:#e8c547;flex-shrink:0}
+.free-item div{flex:1;min-width:0}
+.free-item small{display:block;color:var(--t-mut)}
 :root{--t-bg:#14110b;--t-card:#201a0f;--t-card2:#2a2215;--t-line:#3a3020;--t-txt:#f4ecd8;--t-mut:#a89c80;--t-gold:#f5b301}
 body{background:var(--t-bg);color:var(--t-txt)}
 #breadcrumb,.subcat-strip{background:#1b160c;border-color:rgba(245,179,1,.15)}
@@ -600,6 +612,15 @@ body{background:var(--t-bg);color:var(--t-txt)}
 <!-- SEARCH RESULTS -->
 <div id="search-results"></div>
 
+<div class="modal-overlay" id="free-modal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="free-box">
+    <b id="free-title">Товары без категории</b>
+    <input class="free-search" id="free-search" placeholder="🔍 Поиск по названию или штрихкоду" oninput="renderFree()">
+    <div id="free-list"></div>
+    <div class="cat-add" style="margin:10px 0 0"><button type="button" onclick="document.getElementById('free-modal').classList.remove('open')">Отмена</button><button type="button" id="free-ok" class="gold" onclick="saveFreePick()">Добавить</button></div>
+  </div>
+</div>
+
 <!-- CATEGORIES HOME -->
 <div id="categories-home">
   <div class="cats-home-wrap">
@@ -611,6 +632,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
 <!-- PRODUCTS VIEW -->
 <div id="products-view">
   <div class="grid-wrap">
+    <div class="cat-add" id="cat-add" style="display:none"><button type="button" onclick="onAddBtn()">＋ Новый товар</button><button type="button" id="cat-add-free" onclick="openFreePick()">📥 Без категории</button></div>
     <div class="product-grid" id="product-grid"></div>
     <div class="empty" id="empty-state" style="display:none">
       <div class="empty-icon">🛒</div>
@@ -3060,9 +3082,41 @@ function buildCatSelect(){
   sel.innerHTML=html;
 }
 
+// ---- ДОБАВИТЬ В КАТЕГОРИЮ ----
+const catTarget=()=>{const c=navStack[navStack.length-1];return c.type==='products'&&c.catId!=='all'?(currentSubCatId!=='all'?currentSubCatId:c.catId):''};
+// без категории: пусто или категория уже удалена
+const freeProducts=()=>Object.entries(window._products||{}).filter(([,p])=>!p.catId||!(window._categories||{})[p.catId]);
+let freeSel=new Set(),freeCat='';
+function openFreePick(){
+  freeCat=catTarget();if(!freeCat)return;freeSel=new Set();
+  document.getElementById('free-title').textContent='Без категории → '+((window._categories[freeCat]||{}).name||'');
+  document.getElementById('free-search').value='';renderFree();
+  document.getElementById('free-modal').classList.add('open');
+}
+function renderFree(){
+  const q=document.getElementById('free-search').value.trim().toLowerCase();
+  const list=freeProducts().filter(([,p])=>!q||(p.name||'').toLowerCase().includes(q)||(p.info||'').toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q))).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru'));
+  document.getElementById('free-list').innerHTML=list.length?list.map(([id,p])=>`<label class="free-item"><input type="checkbox" ${freeSel.has(id)?'checked':''} onchange="toggleFree('${id}',this.checked)"><div>${esc2(p.name||'Товар')}<small>${esc2([p.weight,p.info].filter(Boolean).join(' · '))}</small></div><b>${p.price||0} ₸</b></label>`).join(''):'<div class="free-item"><div>'+(q?'Ничего не найдено':'Все товары уже в категориях')+'</div></div>';
+  freeBtn();
+}
+function toggleFree(id,on){on?freeSel.add(id):freeSel.delete(id);freeBtn();}
+function freeBtn(){const b=document.getElementById('free-ok');b.disabled=!freeSel.size;b.textContent=freeSel.size?'Добавить ('+freeSel.size+')':'Добавить';}
+async function saveFreePick(){
+  const ids=[...freeSel].filter(id=>window._products[id]);if(!ids.length||!freeCat)return;
+  document.getElementById('free-ok').disabled=true;
+  try{
+    for(const id of ids)await window._set(window._ref(window._db,'products/'+id+'/catId'),freeCat);
+    ids.forEach(id=>{window._products[id].catId=freeCat;});
+    document.getElementById('free-modal').classList.remove('open');showToast('Добавлено в категорию: '+ids.length+' ✓');
+    renderSubcatStrip();renderProducts();
+  }catch(e){showToast('Ошибка: '+e.message);freeBtn();}
+}
+
 // ---- PRODUCTS ----
 function renderProducts(){
   const cur=navStack[navStack.length-1];if(cur.type!=='products')return;
+  document.getElementById('cat-add').style.display=cur.catId==='all'?'none':'flex';
+  document.getElementById('cat-add-free').textContent='📥 Без категории ('+freeProducts().length+')';
   const search=(document.getElementById('header-search')?.value||'').toLowerCase();
   const cats=window._categories;const catId=cur.catId;
   const subcatIds=Object.entries(cats).filter(([id,c])=>c.parentId===catId).map(([id])=>id);
@@ -3100,7 +3154,7 @@ function openProductModal(p){
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
   document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';
   buildCatSelect();
-  const cur=navStack[navStack.length-1];const defCat=p?p.catId:(cur.type==='products'&&cur.catId!=='all'?cur.catId:'');
+  const cur=navStack[navStack.length-1];const defCat=p?p.catId:catTarget();
   if(defCat)setTimeout(()=>{document.getElementById('f-cat').value=defCat;},50);
   const img=document.getElementById('preview-img'),emo=document.getElementById('preview-emoji'),ov=document.getElementById('preview-overlay-label');
   if(p&&p.imageUrl){img.src=p.imageUrl;img.style.display='block';emo.style.display='none';ov.textContent='📷 Изменить фото';}
