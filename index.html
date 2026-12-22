@@ -380,6 +380,7 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 </style>
 <style id="theme-dark">
 /* ===== ЕДИНАЯ ТЁМНАЯ ТЕМА (как в «Финансах»): тёплый тёмный фон + золотой акцент ===== */
+.pack-btn{display:block;text-align:center;box-sizing:border-box;width:100%;margin-bottom:10px;cursor:pointer}
 .cat-add{display:flex;gap:8px;margin-bottom:10px}
 .cat-add button{flex:1;padding:11px 8px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px;font-weight:800;cursor:pointer}
 .cat-add button:first-child:not(:only-child),.cat-add button.gold{border-color:#6b5a1a;background:#3a3016;color:#f5c542}
@@ -737,6 +738,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
   <div class="modal-sheet">
     <div class="modal-handle"></div>
     <div class="modal-title" id="prod-modal-title">Новый товар</div>
+    <label class="save-btn pack-btn" id="pack-btn" style="display:none">📷 Сфотографировать упаковку<input type="file" accept="image/*" capture="environment" hidden onchange="packPhoto(document.getElementById('pack-btn').dataset.code,this)"></label>
     <button type="button" class="cam-gallery-open-btn" id="bc-quickfill-btn" style="display:none;margin-bottom:14px;border-color:#e8c547;background:#fff9e6;color:#1a1a2e" onclick="scanBarcodeIntoForm()">📷 Заполнить по штрихкоду</button>
     <div class="img-upload-row-big">
       <div class="img-preview-big" id="img-preview" onclick="document.getElementById('file-input').click()">
@@ -3153,7 +3155,7 @@ function openProductModal(p){
   editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
-  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';
+  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='none';
   buildCatSelect();
   const cur=navStack[navStack.length-1];const defCat=p?p.catId:catTarget();
   if(defCat)setTimeout(()=>{document.getElementById('f-cat').value=defCat;},50);
@@ -3613,6 +3615,8 @@ async function lookupBarcodeExternal(barcode){
   for(const v of vars){
     try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name)return {...snap.val(),fromCache:true}}catch(e){}
   }
+  const nkt=await nktLookup(String(barcode).replace(/\D/g,''),st);
+  if(nkt)return save(nkt,'nkt');
   // 2. открытые базы товаров — все сразу, берём первый найденный результат
   const jobs=[];
   vars.forEach(v=>{OPEN_DBS.forEach(h=>jobs.push(openDbLookup(h,v,st)));jobs.push(upcItemDbLookup(v,st))});
@@ -3624,6 +3628,38 @@ async function lookupBarcodeExternal(barcode){
   if(ai)return save(ai,'ai');
   return null;
 }
+
+// Национальный каталог товаров Казахстана — через Worker (напрямую из браузера к нему не обращаемся)
+async function nktLookup(code,st){
+  if(!AI_URL)return null;
+  try{
+    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({action:'nkt',barcode:code})},12000);
+    const j=await r.json();if(!r.ok||j.error)throw new Error(j.error||r.status);
+    st.nkt=j.found?'ok':(j.note||'нет в каталоге');
+    if(!j.found||!j.name)return null;
+    return{name:cleanProdName(j.name,j.weight),brand:j.brand||'',weight:j.weight||'',info:j.info||'',source:'nkt'};
+  }catch(e){st.nkt='недоступен';return null}
+}
+
+// запасной вариант: ИИ читает название с фото упаковки, штрихкод запоминается
+async function packPhoto(code,inp){
+  const f=inp.files&&inp.files[0];inp.value='';if(!f||!code)return;
+  showToast('⏳ Читаю упаковку…');
+  try{
+    const raw=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f)});
+    const b64=await shrinkB64(raw,1600);
+    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:600,json:true,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Это упаковка товара. Прочитай только то, что видно. Ответь только JSON: {"name":"короткое название без веса, жирности и вкуса, или null","brand":"бренд","weight":"вес или объём с единицей","info":"вкус, цвет, жирность или пустая строка"}'}]}]})},30000);
+    const j=await r.json();if(j.error)throw new Error(j.error);
+    const t=(j.content||[]).map(c=>c.text||'').join(''),m=t.match(/\{[\s\S]*\}/),d=m?JSON.parse(m[0]):{};
+    if(!d.name){showToast('Не получилось прочитать — снимите ближе');return}
+    const data={name:cleanProdName(d.name,d.weight),brand:d.brand||'',weight:d.weight||'',info:d.info||''};
+    gtinVariants(code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},data)).catch(()=>{}));
+    if(!document.getElementById('prod-modal').classList.contains('open'))openProductModal(null);
+    fillFormWithLookup(code,data);document.getElementById('pack-btn').style.display='none';
+    showToast('✅ Заполнено — проверьте и укажите цену');
+  }catch(e){showToast('Ошибка: '+(e&&e.message||e))}
+}
+function showPackBtn(code){const b=document.getElementById('pack-btn');b.dataset.code=code;b.style.display='block';}
 
 // ИИ-поиск товара по штрихкоду через интернет
 async function aiLookupBarcode(barcode,st){
@@ -3683,7 +3719,7 @@ async function showBarcodeLookupResult(barcode){
     </div>`;
   }else{
     document.getElementById('bc-result-title').textContent='Товар не найден';
-    body.innerHTML=`<div class="bc-res-sub">Штрихкод ${barcode} не найден. ${lookupWhy()}</div><button class="save-btn" style="margin-top:12px" onclick="applyPendingBarcodeLookup()">➕ Добавить вручную</button>`;
+    body.innerHTML=`<div class="bc-res-sub">Штрихкод ${barcode} не найден. ${lookupWhy()}</div><label class="save-btn pack-btn">📷 Сфотографировать упаковку<input type="file" accept="image/*" capture="environment" hidden onchange="closeBarcodeResultModal();packPhoto('${String(barcode).replace(/\D/g,'')}',this)"></label><button class="save-btn" style="margin-top:12px" onclick="applyPendingBarcodeLookup()">➕ Добавить вручную</button>`;
   }
 }
 function closeBarcodeResultModal(){document.getElementById('bc-result-modal').classList.remove('open');}
@@ -3701,7 +3737,7 @@ async function fillFormFromBarcodeLookup(barcode){
     fillFormWithLookup(barcode,data);
     showToast('✅ Заполнено — укажите цену и количество');
   }else{
-    showToast('Не найден. '+lookupWhy());
+    showPackBtn(barcode);showToast('Не найден — сфотографируйте упаковку');
   }
 }
 function fillFormWithLookup(barcode,data){
