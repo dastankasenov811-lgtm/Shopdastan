@@ -388,7 +388,9 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 .cat-add button:disabled{opacity:.5}
 .free-box{width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;background:var(--t-card);color:var(--t-txt);border-radius:20px 20px 0 0;padding:16px}
 .free-search{width:100%;box-sizing:border-box;margin:10px 0;padding:11px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px}
-#free-list,#catman-list{overflow-y:auto;flex:1;min-height:80px}
+#free-list,#catman-list,#catpick-list{overflow-y:auto;flex:1;min-height:80px}
+.cat-pick-btn{width:100%;text-align:left;padding:12px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.catpick-h{color:var(--t-mut);font-size:13px;padding:6px 4px}
 .free-item{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--t-line);cursor:pointer}
 .free-item input{width:20px;height:20px;accent-color:#e8c547;flex-shrink:0}
 .free-item div{flex:1;min-width:0}
@@ -631,6 +633,15 @@ body{background:var(--t-bg);color:var(--t-txt)}
   </div>
 </div>
 
+<div class="modal-overlay" id="catpick-modal" style="z-index:210" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="free-box">
+    <b>Категория</b>
+    <input class="free-search" id="catpick-q" placeholder="🔍 Найти или создать категорию" oninput="renderCatPick()" autocomplete="off">
+    <div id="catpick-list"></div>
+    <div class="cat-add" style="margin:10px 0 0"><button type="button" onclick="document.getElementById('catpick-modal').classList.remove('open')">Закрыть</button></div>
+  </div>
+</div>
+
 <!-- CATEGORIES HOME -->
 <div id="categories-home">
   <div class="cats-home-wrap">
@@ -768,7 +779,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
         <button type="button" class="unit-chip" onclick="setWeightUnit('кг')">кг</button>
       </div>
     </div>
-    <div class="field"><label>Категория</label><select id="f-cat"></select></div>
+    <div class="field"><label>Категория</label><select id="f-cat" hidden></select><button type="button" id="cat-pick-btn" class="cat-pick-btn" onclick="openCatPick()">— Без категории —</button></div>
     <div class="field">
       <label id="barcodes-label">Штрихкоды (можно несколько — для разных вкусов с одной ценой)</label>
       <div class="fl-hint" id="fl-hint" style="display:none">Сканируй подряд: штрихкод встанет в пустую строку, курсор прыгнет на «Вкус». Вес, категория и фото общие. У каждого вкуса свой остаток; цена пустая — берётся основная.</div>
@@ -1619,10 +1630,43 @@ function planCalc(p){
   return{due,days,saved,remain,late:days<0,perWeek:remain/Math.max(1,days/7),perMonth:remain/Math.max(1,days/30)};
 }
 const planWeekTotal=()=>plansList().reduce((s,[,p])=>{const c=planCalc(p);return s+(c.late?c.remain:c.perWeek)},0);
+const planDayTotal=()=>plansList().reduce((s,[,p])=>{const c=planCalc(p);return s+(c.late?c.remain:c.remain/Math.max(1,c.days))},0);
+// журнал: settings/saveLog/ДАТА/ПЛАТЁЖ = {n,a}; ведётся с LOG_FROM
+const LOG_FROM='2026-12-24';
+function logSave(id,name,delta){
+  const t=iso(new Date()),old=((((S.settings||{}).saveLog||{})[t]||{})[id]||{}).a,p=S.plans[id]||{};
+  const a=Math.round((old!=null?old:(p.doneDay===t?(p.doneAmt||0):0))+delta);
+  put('settings/saveLog/'+t+'/'+id,a>0?{n:name||'Платёж',a}:null);
+}
+function saveDays(){
+  const out={};
+  ent((S.settings||{}).saveLog).forEach(([d,o])=>out[d]=Object.assign({},o));
+  plansList().forEach(([id,p])=>{if(p.doneDay&&p.doneAmt>0){const o=out[p.doneDay]=out[p.doneDay]||{};if(!o[id])o[id]={n:p.name,a:p.doneAmt}}});
+  return out;
+}
+let svM='',svD='';
+function saveCal(){svM=iso(new Date()).slice(0,7);svD='';saveCalDraw()}
+function saveCalGo(k){const[y,m]=svM.split('-').map(Number);svM=iso(new Date(y,m-1+k,1)).slice(0,7);svD='';saveCalDraw()}
+function saveCalDraw(){
+  const all=saveDays(),today=iso(new Date()),[y,m]=svM.split('-').map(Number),off=(new Date(y,m-1,1).getDay()+6)%7,dim=new Date(y,m,0).getDate();
+  const sum=d=>Object.values(all[d]||{}).reduce((s,x)=>s+(Number(x.a)||0),0);
+  let cells='<span></span>'.repeat(off),total=0,yes=0,no=0;
+  for(let d=1;d<=dim;d++){
+    const ds=svM+'-'+String(d).padStart(2,'0'),v=sum(ds),miss=!v&&ds>=LOG_FROM&&ds<today;
+    if(v){total+=v;yes++}if(miss)no++;
+    cells+=`<button class="cd ${ds===today?'td':''} ${svD===ds?'sel':''}" style="${v?'background:#2f5a2a;color:#fff':miss?'background:#5a2a26;color:#fff':''}" onclick="svD='${ds}';saveCalDraw()">${d}<small style="display:block;font-size:9px;min-height:11px;color:inherit">${v?Math.round(v).toLocaleString('ru-RU'):miss?'—':''}</small></button>`;
+  }
+  const day=svD?`<div style="background:var(--card2);border-radius:12px;padding:10px 12px;margin-top:10px"><b>${dm2(svD)}</b>${sum(svD)?Object.values(all[svD]).map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px"><span>${esc(x.n||'Платёж')}</span><b class="ok">${money(x.a)}</b></div>`).join('')+`<div style="display:flex;justify-content:space-between;margin-top:6px"><b>Всего</b><b>${money(sum(svD))}</b></div>`:`<div class="muted" style="margin-top:4px">${svD>today?'Этот день ещё впереди':svD===today?'Сегодня ещё не откладывали':svD<LOG_FROM?'Записей за этот день нет (журнал ведётся с '+dm2(LOG_FROM)+')':'<span class="bad">Не отложено</span>'}</div>`}</div>`:'';
+  modal(`<h3>📅 Когда откладывали</h3>
+  <div class="row" style="align-items:center;margin:8px 0"><button class="chip" onclick="saveCalGo(-1)">◀</button><b style="flex:1;text-align:center">${MONTHS[m-1]} ${y}</b><button class="chip" onclick="saveCalGo(1)">▶</button></div>
+  <div class="cal"><small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>${cells}</div>
+  <div class="muted" style="margin-top:8px">За месяц: <b class="ok">${money(total)}</b> · отложено дней: ${yes} · пропущено: ${no}</div>${day}
+  <button class="btn ghost full" style="margin-top:10px" onclick="closeM()">Закрыть</button>`);
+}
 function viewPlans(){
   const L=plansList().map(([id,p])=>[id,p,planCalc(p)]).sort((a,b)=>a[2].due-b[2].due);
   return`<div class="card"><div class="row" style="align-items:center"><b style="flex:1">🎯 Обязательные платежи</b><button class="btn sm" style="width:auto" onclick="planAdd()">+ Добавить</button></div>
-  ${L.length?`<div class="muted" style="margin:6px 0">Откладывать каждую неделю: <b class="bad">${money(planWeekTotal())}</b></div><div class="muted" style="margin:0 0 6px">Всего отложено: <b class="ok">${money(L.reduce((a,x)=>a+x[2].saved,0))}</b> из ${money(L.reduce((a,x)=>a+(x[1].amount||0),0))}</div>`+L.map(([id,p,c])=>{
+  ${L.length?`<div class="row" style="margin:6px 0"><div class="muted">Откладывать каждую неделю<br><b class="bad">${money(planWeekTotal())}</b></div><div class="muted">Каждый день<br><b class="bad">${money(planDayTotal())}</b></div></div><div class="row" style="align-items:center;margin:0 0 6px"><div class="muted" style="flex:1">Всего отложено: <b class="ok">${money(L.reduce((a,x)=>a+x[2].saved,0))}</b> из ${money(L.reduce((a,x)=>a+(x[1].amount||0),0))}</div><button class="btn ghost sm" style="flex:0 0 48px;font-size:20px" onclick="saveCal()" aria-label="Календарь накоплений">📅</button></div>`+L.map(([id,p,c])=>{
     const pct=p.amount>0?Math.min(100,Math.round(c.saved/p.amount*100)):0;
     return`<div class="tr"><div class="n"><b>${esc(p.name||'Платёж')}</b><span class="tg mid">${p.type==='once'?'единоразово':'каждый месяц'}</span></div>
     <div class="muted">${money(p.amount)} · до ${dm2(iso(c.due))} · ${c.late?'<span class="bad">просрочено на '+(-c.days)+' дн.</span>':'осталось '+c.days+' дн.'}</div>
@@ -1690,18 +1734,21 @@ function saveTodayForm(){
 function saveToday(val){
   const total=Math.max(0,Math.round(parseFloat(val)||0)),t=iso(new Date()),P=todayParts();
   closeM();
-  if(!total){P.forEach(x=>put('plans/'+x.id,Object.assign({},x.p0,{doneDay:'',doneAmt:0})));toast('Отметка снята');return}
+  if(!total){P.forEach(x=>{if(x.prev)logSave(x.id,x.p.name,-x.prev)});P.forEach(x=>put('plans/'+x.id,Object.assign({},x.p0,{doneDay:'',doneAmt:0})));toast('Отметка снята');return}
   const act=P.filter(x=>x.c0.remain>0),W=act.reduce((s,x)=>s+x.v,0)||1;let left=total;
   act.forEach((x,i)=>{
     const a=i===act.length-1?left:Math.round(total*x.v/W);left-=a;
+    logSave(x.id,x.p.name,a-x.prev);
     put('plans/'+x.id,Object.assign({},x.p0,{saved:(x.p0.saved||0)+a,cycle:x.p0.type==='monthly'?iso(x.c0.due):x.p0.cycle||'',doneDay:t,doneAmt:a}));
   });
+  P.filter(x=>x.c0.remain<=0&&x.prev).forEach(x=>logSave(x.id,x.p.name,-x.prev));
   P.filter(x=>x.c0.remain<=0&&x.prev).forEach(x=>put('plans/'+x.id,Object.assign({},x.p0,{doneDay:'',doneAmt:0})));
   toast('Отложено: '+money(total));
 }
 function planAddSaved(id){
   const p=S.plans[id],c=planCalc(p),v=parseFloat(prompt('Сколько отложили, ₸?',Math.round(c.late?c.remain:c.perWeek))||'');
   if(!(v>0))return;
+  logSave(id,p.name,v);
   put('plans/'+id,Object.assign({},p,{saved:c.saved+v,cycle:p.type==='monthly'?iso(c.due):p.cycle||''}));
 }
 function planPaid(id){
@@ -3129,7 +3176,68 @@ function buildCatSelect(){
     html+=`<option value="${id}">${c.emoji||''} ${c.name}</option>`;
     Object.entries(cats).filter(([sid,sc])=>sc.parentId===id).forEach(([sid,sc])=>{html+=`<option value="${sid}">&nbsp;&nbsp;↳ ${sc.emoji||''} ${sc.name}</option>`;});
   });
-  sel.innerHTML=html;
+  const keepVal=sel.value;sel.innerHTML=html;
+  if(keepVal){if(keepVal.indexOf('new:')===0){const o=document.createElement('option');o.value=keepVal;o.textContent='🆕 '+keepVal.slice(4);sel.appendChild(o);}sel.value=keepVal;if(sel.selectedIndex<0)sel.value='';}
+  catBtnSync();
+}
+
+// ---- ВЫБОР КАТЕГОРИИ: поиск + рекомендации по товару ----
+function catBtnSync(){
+  const sel=document.getElementById('f-cat'),b=document.getElementById('cat-pick-btn');if(!sel||!b)return;
+  const o=sel.options[sel.selectedIndex];b.textContent=(o?o.textContent.replace(/^[\s↳]+/,''):'— Без категории —')+'  ▾';
+}
+const catAiCache={};
+const catWords=t=>String(t||'').toLowerCase().replace(/ё/g,'е').split(/[^a-zа-я0-9]+/i).filter(w=>w.length>2&&!/^\d+$/.test(w));
+const catStem=w=>w.length>4?w.slice(0,w.length-2):w;
+const catProdText=()=>['f-name','f-info'].map(i=>document.getElementById(i).value.trim()).filter(Boolean).join(' ');
+function catRecs(){
+  const cats=window._categories||{},score={},add=(id,n)=>{if(cats[id])score[id]=(score[id]||0)+n};
+  const words=catWords(catProdText());
+  if(words.length){
+    Object.entries(window._products||{}).forEach(([pid,p])=>{if(pid===editingId)return;const pw=catWords(p.name+' '+(p.info||''));const hit=words.filter(w=>pw.includes(w)).length;if(hit)add(p.catId,hit)});
+    Object.entries(cats).forEach(([id,c])=>{if(catWords(c.name).some(cw=>words.some(w=>catStem(w)===catStem(cw))))add(id,10)});
+  }
+  (catAiCache[catProdText()]||[]).forEach((n,i)=>{const e=Object.entries(cats).find(([,c])=>(c.name||'').trim().toLowerCase()===n.toLowerCase());if(e)add(e[0],20-i)});
+  return Object.keys(score).sort((a,b)=>score[b]-score[a]).slice(0,5);
+}
+function catLabel(id){const c=window._categories[id],par=c.parentId&&window._categories[c.parentId];return (c.emoji||'🗂️')+' '+(par?par.name+' › ':'')+c.name;}
+function openCatPick(){
+  document.getElementById('catpick-q').value='';renderCatPick();
+  document.getElementById('catpick-modal').classList.add('open');
+  catAsk();
+}
+async function catAsk(){
+  const text=catProdText();if(!text||!AI_URL||catAiCache[text])return;
+  const names=Object.values(window._categories||{}).map(c=>c.name).filter(Boolean);if(!names.length)return;
+  try{
+    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:200,json:true,messages:[{role:'user',content:'Товар магазина: «'+text+'». Выбери из списка до 3 подходящих категорий, самая точная первой, названия точно как в списке. Если подходящих нет, предложи новое короткое название в "new". Список: '+names.join('; ')+'\nОтветь только JSON: {"cats":[],"new":""}'}]})},15000);
+    const j=await r.json(),m=String((j.content||[]).map(c=>c.text||'').join('')).match(/\{[\s\S]*\}/),o=m&&JSON.parse(m[0]);
+    if(!o)return;
+    const list=(Array.isArray(o.cats)?o.cats:[]).map(String);if(o.new&&!list.length)list.push('new:'+o.new);
+    catAiCache[text]=list;
+    if(document.getElementById('catpick-modal').classList.contains('open'))renderCatPick();
+  }catch(e){}
+}
+function renderCatPick(){
+  const q=document.getElementById('catpick-q').value.trim(),ql=q.toLowerCase(),cur=document.getElementById('f-cat').value,cats=window._categories||{};
+  const row=(val,label)=>`<div class="free-item" data-cat="${esc2(val).replace(/"/g,'&quot;')}" onclick="pickCat(this.dataset.cat)"><div>${esc2(label)}</div><b>${val===cur?'✓':''}</b></div>`;
+  let html='';
+  if(q){
+    const found=Object.keys(cats).filter(id=>(cats[id].name||'').toLowerCase().includes(ql));
+    html=found.map(id=>row(id,catLabel(id))).join('');
+    if(!found.some(id=>(cats[id].name||'').trim().toLowerCase()===ql))html+=row('new:'+q,'➕ Создать категорию «'+q+'»');
+  }else{
+    const rec=catRecs(),neu=(catAiCache[catProdText()]||[]).filter(n=>n.indexOf('new:')===0);
+    html=rec.map(id=>row(id,catLabel(id))).join('')+neu.map(n=>row(n,'➕ Новая: «'+n.slice(4)+'»')).join('');
+    html=html?'<div class="catpick-h">Подходят этому товару</div>'+html:'<div class="catpick-h">'+(catProdText()?'Подходящую пока не нашёл. Введите название в поиске.':'Заполните название товара, и я подскажу. Или найдите в поиске.')+'</div>';
+    if(cur)html+=row('','Без категории');
+  }
+  document.getElementById('catpick-list').innerHTML=html;
+}
+function pickCat(v){
+  const sel=document.getElementById('f-cat');
+  if(v.indexOf('new:')===0&&![...sel.options].some(o=>o.value===v)){const o=document.createElement('option');o.value=v;o.textContent='🆕 '+v.slice(4);sel.appendChild(o);}
+  sel.value=v;catBtnSync();document.getElementById('catpick-modal').classList.remove('open');
 }
 
 // ---- ДОБАВИТЬ В КАТЕГОРИЮ ----
@@ -3203,9 +3311,9 @@ function openProductModal(p){
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
   document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='block';document.getElementById('pack-btn').dataset.code='';modalSeq++;
-  buildCatSelect();
+  document.getElementById('f-cat').value='';buildCatSelect();
   const cur=navStack[navStack.length-1];const defCat=p?p.catId:catTarget();
-  if(defCat)setTimeout(()=>{document.getElementById('f-cat').value=defCat;},50);
+  if(defCat){document.getElementById('f-cat').value=defCat;catBtnSync();}
   const img=document.getElementById('preview-img'),emo=document.getElementById('preview-emoji'),ov=document.getElementById('preview-overlay-label');
   if(p&&p.imageUrl){img.src=p.imageUrl;img.style.display='block';emo.style.display='none';ov.textContent='📷 Изменить фото';}
   else{img.style.display='none';emo.style.display='';emo.textContent=curEmoji;ov.textContent='📷 Добавить фото товара';}
@@ -3832,6 +3940,7 @@ function fillFormWithLookup(barcode,data){
     const ex=Object.entries(window._categories||{}).find(([,c])=>(c.name||'').trim().toLowerCase()===cn.toLowerCase());
     if(ex)sel.value=ex[0];else{const o=document.createElement('option');o.value='new:'+cn;o.textContent='🆕 '+cn;sel.appendChild(o);sel.value=o.value;}
   }
+  catBtnSync();
   if(data.info&&!document.getElementById('f-info').value)document.getElementById('f-info').value=data.info;
   if(data.imageUrl&&!selFile&&!photoRemoved&&document.getElementById('preview-img').style.display!=='block'){
     pendingLookupImageUrl=data.imageUrl;
