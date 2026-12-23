@@ -3635,7 +3635,7 @@ async function lookupBarcodeExternal(barcode){
 }
 
 // Национальный каталог товаров Казахстана — через Worker (напрямую из браузера к нему не обращаемся)
-const NKT_ON=false; // включить, когда будет официальный ключ Нацкаталога
+const NKT_ON=true; // временно, по просьбе владельца: условия использования не проверены
 async function nktLookup(code,st){
   if(!NKT_ON||!AI_URL)return null;
   try{
