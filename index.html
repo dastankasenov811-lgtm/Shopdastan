@@ -3635,8 +3635,9 @@ async function lookupBarcodeExternal(barcode){
 }
 
 // Национальный каталог товаров Казахстана — через Worker (напрямую из браузера к нему не обращаемся)
+const NKT_ON=false; // включить, когда будет официальный ключ Нацкаталога
 async function nktLookup(code,st){
-  if(!AI_URL)return null;
+  if(!NKT_ON||!AI_URL)return null;
   try{
     const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({action:'nkt',barcode:code})},12000);
     const j=await r.json();if(!r.ok||j.error)throw new Error(j.error||r.status);
