@@ -746,6 +746,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
         <img id="preview-img" style="display:none">
         <div class="img-overlay-big" id="preview-overlay-label">📷 Добавить фото товара</div>
       </div>
+      <button type="button" id="photo-del" onclick="removePhoto()" style="display:none;margin:8px auto 0;padding:8px 16px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-weight:800;cursor:pointer">🗑 Удалить фото</button>
       <input type="file" id="file-input" accept="image/*" style="display:none" onchange="handleFile(event)">
     </div>
     <div class="pm-seg" id="pm-seg"><button type="button" id="pm-seg-one" class="on" onclick="setMultiMode(false)">Один товар</button><button type="button" id="pm-seg-multi" onclick="setMultiMode(true)">Несколько вкусов</button></div>
@@ -3152,7 +3153,7 @@ function renderProducts(){
 
 // ---- PRODUCT MODAL ----
 function openProductModal(p){
-  editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;
+  editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;photoRemoved=false;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
   document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='none';
@@ -3162,6 +3163,7 @@ function openProductModal(p){
   const img=document.getElementById('preview-img'),emo=document.getElementById('preview-emoji'),ov=document.getElementById('preview-overlay-label');
   if(p&&p.imageUrl){img.src=p.imageUrl;img.style.display='block';emo.style.display='none';ov.textContent='📷 Изменить фото';}
   else{img.style.display='none';emo.style.display='';emo.textContent=curEmoji;ov.textContent='📷 Добавить фото товара';}
+  photoBtn();
   document.getElementById('upload-status').style.display='none';document.getElementById('progress-bar').style.display='none';
   document.getElementById('save-btn').disabled=false;document.getElementById('save-btn').textContent=p?'Сохранить изменения':'Добавить товар';
   document.getElementById('delete-btn').style.display=p?'block':'none';
@@ -3182,8 +3184,8 @@ function openProductModal(p){
   renderVariantRows();
 }
 function handleFile(e){
-  const file=e.target.files[0];if(!file)return;selFile=file;pendingLookupImageUrl=null;
-  const r=new FileReader();r.onload=ev=>{document.getElementById('preview-emoji').style.display='none';const img=document.getElementById('preview-img');img.src=ev.target.result;img.style.display='block';document.getElementById('preview-overlay-label').textContent='📷 Изменить фото';};
+  const file=e.target.files[0];if(!file)return;selFile=file;pendingLookupImageUrl=null;photoRemoved=false;
+  const r=new FileReader();r.onload=ev=>{document.getElementById('preview-emoji').style.display='none';const img=document.getElementById('preview-img');img.src=ev.target.result;img.style.display='block';document.getElementById('preview-overlay-label').textContent='📷 Изменить фото';photoBtn();};
   r.readAsDataURL(file);
 }
 function setWeightUnit(unit){
@@ -3357,7 +3359,7 @@ async function saveProduct(){
   }else if(!validVariants.length&&isNaN(price)){showToast('Заполните цену или добавьте варианты!');return;}
   const btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Сохранение...';
   if(catId.indexOf('new:')===0){const c={catId:'',newCat:catId.slice(4)};try{await invEnsureCat(c);catId=c.catId;}catch(e){showToast('Ошибка категории: '+e.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
-  let imageUrl=editingId&&window._products[editingId]?window._products[editingId].imageUrl||null:null;
+  let imageUrl=!photoRemoved&&editingId&&window._products[editingId]?window._products[editingId].imageUrl||null:null;
   if(selFile){try{imageUrl=await uploadCloudinary(selFile);}catch(err){showToast('Ошибка фото: '+err.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
   else if(pendingLookupImageUrl){imageUrl=pendingLookupImageUrl;}
   if(multiMode){
@@ -3608,14 +3610,15 @@ async function lookupBarcodeExternal(barcode){
   const st=window._lookupStatus={ok:[],fail:[],ai:''};
   const vars=gtinVariants(barcode);
   const save=async(d,src)=>{
-    d=await tidyProd(d);
-    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||'',tidy:!!d.tidy,imageUrl:null,updatedAt:Date.now(),source:src||d.source||''};
+    if(!d.tidy)d=await tidyProd(d);
+    const photo=d.imageUrl||(d.imgChecked?null:await findPhoto(vars));
+    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||'',tidy:!!d.tidy,imageUrl:photo||null,imgChecked:true,updatedAt:Date.now(),source:src||d.source||''};
     vars.forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),c).catch(()=>{}));
     return c;
   };
   // 1. кэш в своей базе (быстро и бесплатно при повторном сканировании)
   for(const v of vars){
-    try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name){const v0=snap.val();return {...(v0.tidy?v0:await save(v0)),fromCache:true}}}catch(e){}
+    try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name){const v0=snap.val();return {...(v0.tidy&&v0.imgChecked?v0:await save(v0)),fromCache:true}}}catch(e){}
   }
   const nkt=await nktLookup(String(barcode).replace(/\D/g,''),st);
   if(nkt)return save(nkt,'nkt');
@@ -3674,6 +3677,24 @@ async function tidyProd(d){
     if(!o||!o.name)return d;
     return Object.assign({},d,{name:String(o.name),info:String(o.info||d.info||''),weight:String(o.weight||d.weight||''),category:String(o.category||''),tidy:true});
   }catch(e){return d}
+}
+
+// фото товара по штрихкоду из открытых баз
+async function findPhoto(vars){
+  const st={ok:[],fail:[]},jobs=[];
+  vars.forEach(v=>{OPEN_DBS.forEach(h=>jobs.push(openDbLookup(h,v,st)));jobs.push(upcItemDbLookup(v,st))});
+  const x=(await Promise.all(jobs)).find(r=>r&&r.imageUrl);
+  return x?x.imageUrl:null;
+}
+let photoRemoved=false;
+function photoBtn(){document.getElementById('photo-del').style.display=document.getElementById('preview-img').style.display==='block'?'block':'none';}
+function removePhoto(){
+  selFile=null;pendingLookupImageUrl=null;photoRemoved=true;
+  document.getElementById('file-input').value='';
+  const img=document.getElementById('preview-img'),emo=document.getElementById('preview-emoji');
+  img.removeAttribute('src');img.style.display='none';emo.style.display='';emo.textContent=curEmoji;
+  document.getElementById('preview-overlay-label').textContent='📷 Добавить фото товара';
+  photoBtn();
 }
 
 // ИИ-поиск товара по штрихкоду через интернет
@@ -3770,11 +3791,13 @@ function fillFormWithLookup(barcode,data){
     if(ex)sel.value=ex[0];else{const o=document.createElement('option');o.value='new:'+cn;o.textContent='🆕 '+cn;sel.appendChild(o);sel.value=o.value;}
   }
   if(data.info&&!document.getElementById('f-info').value)document.getElementById('f-info').value=data.info;
-  if(false&&data.imageUrl){
-    selFile=null;pendingLookupImageUrl=data.imageUrl;
+  if(data.imageUrl&&!selFile&&!photoRemoved&&document.getElementById('preview-img').style.display!=='block'){
+    pendingLookupImageUrl=data.imageUrl;
     const img=document.getElementById('preview-img');img.src=data.imageUrl;img.style.display='block';
     document.getElementById('preview-emoji').style.display='none';
     document.getElementById('preview-overlay-label').textContent='📷 Изменить фото';
+    img.onerror=()=>{if(pendingLookupImageUrl&&img.getAttribute('src')===pendingLookupImageUrl){removePhoto();photoRemoved=false;}};
+    photoBtn();
   }
   document.getElementById('f-price').focus();
 }
