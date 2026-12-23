@@ -1303,7 +1303,7 @@ const invList=()=>ent(R.deliveries).map(([id,d])=>Object.assign({},d,{id})).filt
 function invSearch(v){invQ=v;render();const e=$('#inv_q');if(e){e.focus();e.setSelectionRange(v.length,v.length)}}
 function viewInv(){
   const q=invQ.trim().toLowerCase();let l=invList();
-  if(q)l=l.filter(d=>String(d.company||'').toLowerCase().includes(q)||(d.items||[]).some(i=>String(i.name||'').toLowerCase().includes(q)));
+  if(q)l=l.filter(d=>String(d.company||'').toLowerCase().includes(q)||(d.items||[]).some(i=>((i.name||'')+' '+(i.fullName||'')).toLowerCase().includes(q)));
   let html='',last='';
   l.forEach(d=>{const[y,m]=d.date.split('-'),key=(MO[+m-1]||'').toUpperCase()+' '+y;
     if(key!==last){html+=`<div class="muted sec">${key}</div>`;last=key}
@@ -1319,13 +1319,19 @@ function invOpen(id){
   (invE.items||[]).forEach((it,i)=>{it._o=i});
   invShow();
 }
+// название строки как в накладной; у старых накладных его нет — берём марку и вкус из каталога
+function invLineName(it){
+  if(it.fullName)return it.fullName;
+  const p=(R.products||{})[it.productId]||{};
+  return [it.name||p.name,p.info,it.weight].filter(Boolean).join(' · ');
+}
 function invShow(){
   const e=invE,num=v=>v==null?'':v;
   modal(`<h3>📄 Накладная${e.docNo?' №'+esc(e.docNo):''}</h3>
   <label>Поставщик</label><input value="${esc(e.company||'')}" oninput="invE.company=this.value">
   <div class="row"><div><label>Дата</label><input type="date" value="${esc(e.date||'')}" oninput="invE.date=this.value"></div><div><label>Сумма, ₸</label><input id="ie_total" type="number" inputmode="decimal" value="${num(e.amount)}" oninput="invE.amount=parseFloat(this.value)||0"></div></div>
   <label>Товары: цену и количество можно править</label>
-  ${(e.items||[]).map((it,i)=>`<div class="ii"><div class="ii-n">${esc(it.name)}${it.weight?' · '+esc(it.weight):''}</div>
+  ${(e.items||[]).map((it,i)=>`<div class="ii"><div class="ii-n">${esc(invLineName(it))}</div>
    <div class="row"><div><label>пришло, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.price)}" onchange="invIt(${i},'price',this.value)"></div>
    <div><label>с наценкой, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.salePrice)}" onchange="invIt(${i},'salePrice',this.value)"></div>
    <div><label>кол-во, ${esc(it.unit||'шт')}</label><input type="number" inputmode="decimal" step="any" value="${num(it.qty)}" onchange="invIt(${i},'qty',this.value)"></div></div>
@@ -5084,7 +5090,7 @@ async function invSave(){
     const nr=window._push(ref('deliveries'));
     await window._set(nr,{company,date:d.date,amount:d.total,note:'Накладная'+(d.docNo?' №'+d.docNo:'')+', '+d.items.length+' поз.',docNo:invNz(d.docNo),invoiceDate:invNz(d.invDate),invoice:true,
       markup:d.useMarkup?d.markup:null,
-      items:d.items.map(it=>({name:it.name,weight:invNz(it.weight),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invBarcodeUsable(it)?it.barcode:null,salePrice:invNz(invSaleOf(it,d)),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
+      items:d.items.map(it=>({name:it.name,fullName:invNz(it.fullName),weight:invNz(it.weight),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invBarcodeUsable(it)?it.barcode:null,salePrice:invNz(invSaleOf(it,d)),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
     ok.push('Накладная «'+company+'» на '+fmt(Math.round(d.total))+' ₸ сохранена ('+formatDate(d.date)+')');
   }catch(e){bad.push('накладная: '+e.message);}
   // 4) расход в Финансы
