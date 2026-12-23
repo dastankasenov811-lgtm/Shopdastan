@@ -738,7 +738,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
   <div class="modal-sheet">
     <div class="modal-handle"></div>
     <div class="modal-title" id="prod-modal-title">Новый товар</div>
-    <label class="save-btn pack-btn" id="pack-btn" style="display:none">📷 Сфотографировать упаковку<input type="file" accept="image/*" capture="environment" hidden onchange="packPhoto(document.getElementById('pack-btn').dataset.code,this)"></label>
+    <label class="save-btn pack-btn" id="pack-btn">📷 Заполнить по фото товара<input type="file" accept="image/*" capture="environment" hidden onchange="packPhoto(document.getElementById('pack-btn').dataset.code,this)"></label>
     <button type="button" class="cam-gallery-open-btn" id="bc-quickfill-btn" style="display:none;margin-bottom:14px;border-color:#e8c547;background:#fff9e6;color:#1a1a2e" onclick="scanBarcodeIntoForm()">📷 Заполнить по штрихкоду</button>
     <div class="img-upload-row-big">
       <div class="img-preview-big" id="img-preview" onclick="document.getElementById('file-input').click()">
@@ -3156,7 +3156,7 @@ function openProductModal(p){
   editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;photoRemoved=false;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
-  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='none';
+  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='block';document.getElementById('pack-btn').dataset.code='';modalSeq++;
   buildCatSelect();
   const cur=navStack[navStack.length-1];const defCat=p?p.catId:catTarget();
   if(defCat)setTimeout(()=>{document.getElementById('f-cat').value=defCat;},50);
@@ -3648,8 +3648,13 @@ async function nktLookup(code,st){
 }
 
 // запасной вариант: ИИ читает название с фото упаковки, штрихкод запоминается
+let modalSeq=0;
 async function packPhoto(code,inp){
-  const f=inp.files&&inp.files[0];inp.value='';if(!f||!code)return;
+  const f=inp.files&&inp.files[0];inp.value='';if(!f)return;
+  if(!document.getElementById('prod-modal').classList.contains('open'))openProductModal(null);
+  else if(!code&&!multiMode)code=((currentBarcodes.find(b=>(b.value||'').trim())||{}).value||'').trim();
+  handleFile({target:{files:[f]}}); // этот же снимок становится фото карточки
+  const seq=modalSeq;
   showToast('⏳ Читаю упаковку…');
   try{
     const raw=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f)});
@@ -3657,11 +3662,12 @@ async function packPhoto(code,inp){
     const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:600,json:true,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Это упаковка товара. Прочитай только то, что видно. Ответь только JSON: {"name":"название или null","brand":"бренд","weight":"вес или объём с единицей","info":"вкус, цвет, жирность или пустая строка","category":"вид товара"}. '+NAME_RULE+''}]}]})},30000);
     const j=await r.json();if(j.error)throw new Error(j.error);
     const t=(j.content||[]).map(c=>c.text||'').join(''),m=t.match(/\{[\s\S]*\}/),d=m?JSON.parse(m[0]):{};
-    if(!d.name){showToast('Не получилось прочитать — снимите ближе');return}
+    if(seq!==modalSeq)return;
+    if(!d.name){showToast('Фото добавлено, но название не прочиталось — снимите ближе');return}
     const data=await tidyProd({name:cleanProdName(d.name,d.weight),brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||''});
-    gtinVariants(code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},data)).catch(()=>{}));
-    if(!document.getElementById('prod-modal').classList.contains('open'))openProductModal(null);
-    fillFormWithLookup(code,data);document.getElementById('pack-btn').style.display='none';
+    if(seq!==modalSeq)return;
+    if(code)gtinVariants(code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},data)).catch(()=>{}));
+    fillFormWithLookup(code,data);
     showToast('✅ Заполнено — проверьте и укажите цену');
   }catch(e){showToast('Ошибка: '+(e&&e.message||e))}
 }
@@ -3778,12 +3784,14 @@ async function fillFormFromBarcodeLookup(barcode){
   }
 }
 function fillFormWithLookup(barcode,data){
+  if(barcode){
   if(!currentBarcodes.length||currentBarcodes.every(b=>!b.value))currentBarcodes=[{bid:'tmp_'+Date.now(),value:barcode}];
   else if(!currentBarcodes.some(b=>b.value===barcode)){
     const empty=currentBarcodes.find(b=>!b.value);
     if(empty)empty.value=barcode;else currentBarcodes.push({bid:'tmp_'+Date.now(),value:barcode});
   }
   renderBarcodeRows();
+  }
   if(data.name)document.getElementById('f-name').value=data.name;
   if(data.weight)document.getElementById('f-weight').value=data.weight;
   const sel=document.getElementById('f-cat'),cn=String(data.category||'').trim();
