@@ -388,7 +388,7 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 .cat-add button:disabled{opacity:.5}
 .free-box{width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;background:var(--t-card);color:var(--t-txt);border-radius:20px 20px 0 0;padding:16px}
 .free-search{width:100%;box-sizing:border-box;margin:10px 0;padding:11px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px}
-#free-list{overflow-y:auto;flex:1;min-height:80px}
+#free-list,#catman-list{overflow-y:auto;flex:1;min-height:80px}
 .free-item{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--t-line);cursor:pointer}
 .free-item input{width:20px;height:20px;accent-color:#e8c547;flex-shrink:0}
 .free-item div{flex:1;min-width:0}
@@ -613,6 +613,14 @@ body{background:var(--t-bg);color:var(--t-txt)}
 
 <!-- SEARCH RESULTS -->
 <div id="search-results"></div>
+
+<div class="modal-overlay" id="catman-modal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="free-box">
+    <b>Категории</b>
+    <div id="catman-list"></div>
+    <div class="cat-add" style="margin:10px 0 0"><button type="button" onclick="document.getElementById('catman-modal').classList.remove('open')">Закрыть</button></div>
+  </div>
+</div>
 
 <div class="modal-overlay" id="free-modal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="free-box">
@@ -2937,7 +2945,7 @@ function renderView(){
   if(isHome) document.getElementById('header-title').textContent='Каталог';
   else if(isProducts) document.getElementById('header-title').textContent=cur.catName||'Товары';
   renderBreadcrumb();
-  if(isHome){renderCatsHome();}
+  if(isHome){renderCatsHome();if(document.getElementById('home-search-input').value)onHomeSearch();}
   else if(isProducts){currentSubCatId='all';renderSubcatStrip();renderProducts();}
 }
 function renderBreadcrumb(){
@@ -2962,6 +2970,7 @@ function onChatBtn(){
 function onHomeSearch(){
   const q=document.getElementById('home-search-input').value.trim().toLowerCase();
   const results=document.getElementById('search-results');
+  if(currentView()!=='categories'){results.style.display='none';return;}
   if(!q){results.style.display='none';document.getElementById('categories-home').style.display='block';return;}
   document.getElementById('categories-home').style.display='none';results.style.display='block';
   const cats=window._categories,prods=window._products;
@@ -2973,7 +2982,7 @@ function onHomeSearch(){
     html+=`<div class="search-section-title">📂 Категории</div>`;
     matchCats.forEach(([id,c])=>{
       const img=c.imageUrl?`<img src="${c.imageUrl}" style="width:100%;height:100%;object-fit:cover">`:`<span>${c.emoji||'🗂️'}</span>`;
-      html+=`<div class="search-cat-item" onclick="switchView('products','${id}','${c.name}')"><div class="search-cat-img">${img}</div><div><div class="search-cat-name">${c.name}</div><div class="search-cat-count">${counts[id]||0} товаров</div></div></div>`;
+      html+=`<div class="search-cat-item" onclick="switchView('products','${id}','${jsName(c.name)}')"><div class="search-cat-img">${img}</div><div><div class="search-cat-name">${c.name}</div><div class="search-cat-count">${counts[id]||0} товаров</div></div></div>`;
     });
   }
   if(matchProds.length){
@@ -2982,7 +2991,7 @@ function onHomeSearch(){
       const img=p.imageUrl?`<img src="${p.imageUrl}" style="width:100%;height:100%;object-fit:cover">`:`<span>${p.emoji||'📦'}</span>`;
       const catName=p.catId&&cats[p.catId]?cats[p.catId].name:'';
       const enc=encodeURIComponent(JSON.stringify({id,...p}));
-      html+=`<div class="search-prod-item" onclick="openProductModal(JSON.parse(decodeURIComponent('${enc}')))"><div class="search-prod-img">${img}</div><div style="flex:1;min-width:0"><div class="search-prod-name">${p.name||''}</div><div class="search-prod-info">${p.weight||''}${catName?' · '+catName:''}</div></div><div class="search-prod-price">${p.price||0} ₸</div></div>`;
+      html+=`<div class="search-prod-item" onclick="openProductModal(JSON.parse(decodeURIComponent('${enc}')))">${p.imageUrl?`<div class="search-prod-img">${img}</div>`:''}<div style="flex:1;min-width:0"><div class="search-prod-name">${p.name||''}</div><div class="search-prod-info">${[p.weight,p.info,catName].filter(Boolean).join(' · ')}</div></div><div class="search-prod-price">${p.price||0} ₸</div></div>`;
     });
   }
   if(!matchCats.length&&!matchProds.length) html='<div class="empty"><div class="empty-icon">🔍</div><div>Ничего не найдено</div></div>';
@@ -3006,6 +3015,7 @@ function renderSubcatStrip(){
   let html=`<div class="subcat-chip ${currentSubCatId==='all'?'active':''}" onclick="selectSubcat('all')">Все (${counts.all})</div>`;
   subcats.forEach(([id,c])=>{html+=`<div class="subcat-chip ${currentSubCatId===id?'active':''}" onclick="selectSubcat('${id}')">${c.emoji||''} ${c.name} (${counts[id]||0})</div>`;});
   html+=`<div class="subcat-chip add-subcat" onclick="openCatModalAsSub()">＋ Подкатегория</div>`;
+  html+=`<div class="subcat-chip add-subcat" onclick="openCatManage()">✏️ Изменить</div>`;
   strip.innerHTML=html;
 }
 function selectSubcat(id){currentSubCatId=id;renderSubcatStrip();renderProducts();}
@@ -3022,10 +3032,11 @@ function renderCatsHome(){
     const subcatIds=Object.entries(cats).filter(([sid,sc])=>sc.parentId===id).map(([sid])=>sid);
     let cnt=Object.values(prods).filter(p=>p.catId===id||subcatIds.includes(p.catId)).length;
     const imgContent=c.imageUrl?`<img src="${c.imageUrl}" style="width:100%;height:100%;object-fit:cover">`:`<span class="cat-card-emoji">${c.emoji||'🗂️'}</span>`;
-    html+=`<div class="cat-home-card" onclick="switchView('products','${id}','${c.name}')"><div class="cat-card-img">${imgContent}</div><div class="cat-card-body"><div class="cat-card-name">${c.name}</div><div class="cat-card-count">${cnt} товаров</div></div><button class="cat-card-edit" onclick="event.stopPropagation();openCatModal('${id}',null)">✏️</button></div>`;
+    html+=`<div class="cat-home-card" onclick="switchView('products','${id}','${jsName(c.name)}')"><div class="cat-card-img">${imgContent}</div><div class="cat-card-body"><div class="cat-card-name">${c.name}</div><div class="cat-card-count">${cnt} товаров</div></div><button class="cat-card-edit" onclick="event.stopPropagation();openCatModal('${id}',null)">✏️</button></div>`;
   });
   html+=`<div class="cat-home-card all-card" onclick="switchView('products','all','Все товары')"><div class="cat-card-img"><span class="cat-card-emoji">🛒</span></div><div class="cat-card-body"><div class="cat-card-name">Все товары</div><div class="cat-card-count">${Object.keys(prods).length} товаров</div></div></div>`;
   html+=`<div class="cat-home-card" onclick="sortOpen()"><div class="cat-card-img"><span class="cat-card-emoji">✨</span></div><div class="cat-card-body"><div class="cat-card-name">Рассортировать</div><div class="cat-card-count">каталог с ИИ</div></div></div>`;
+  html+=`<div class="cat-home-card" onclick="openCatManage()"><div class="cat-card-img"><span class="cat-card-emoji">⚙️</span></div><div class="cat-card-body"><div class="cat-card-name">Управление</div><div class="cat-card-count">изменить, удалить</div></div></div>`;
   html+=`<div class="cat-home-card add-cat-card" onclick="openCatModal(null,null)"><div class="cat-card-img"><span style="font-size:36px;color:#ccc">＋</span></div><div class="cat-card-body"><div class="cat-card-name" style="color:#bbb">Добавить</div><div class="cat-card-count">категорию</div></div></div>`;
   grid.innerHTML=html;buildCatSelect();
 }
@@ -3069,11 +3080,40 @@ async function saveCategory(){
   if(editingCatId){await window._set(window._ref(window._db,'categories/'+editingCatId),data);showToast('Категория обновлена ✓');}
   else{const nr=window._push(window._ref(window._db,'categories'));await window._set(nr,data);showToast('Категория добавлена ✓');}
   btn.disabled=false;document.getElementById('cat-modal').classList.remove('open');
+  if(editingCatId){window._categories[editingCatId]=data;catsChanged(editingCatId);}
 }
 async function deleteCategory(){
-  if(!editingCatId||!confirm('Удалить категорию?'))return;
-  await window._remove(window._ref(window._db,'categories/'+editingCatId));
+  const id=editingCatId,c=id&&window._categories[id];if(!c)return;
+  const parent=c.parentId&&window._categories[c.parentId]?c.parentId:'';
+  const prods=Object.entries(window._products||{}).filter(([,p])=>p.catId===id).map(([pid])=>pid);
+  const subs=getSubcatsOf(id).map(([sid])=>sid);
+  if(!confirm('Удалить «'+c.name+'»?'+(prods.length?'\nТовары ('+prods.length+') не удалятся: '+(parent?'перейдут в «'+window._categories[parent].name+'».':'останутся без категории.'):'')+(subs.length?'\nПодкатегории ('+subs.length+') станут обычными категориями.':'')))return;
+  try{
+    for(const pid of prods){await window._set(window._ref(window._db,'products/'+pid+'/catId'),parent);window._products[pid].catId=parent;}
+    for(const sid of subs){await window._set(window._ref(window._db,'categories/'+sid+'/parentId'),null);delete window._categories[sid].parentId;}
+    await window._remove(window._ref(window._db,'categories/'+id));delete window._categories[id];
+  }catch(e){showToast('Ошибка: '+e.message);return;}
   document.getElementById('cat-modal').classList.remove('open');showToast('Категория удалена');
+  catsChanged(id);
+}
+const jsName=n=>String(n||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');
+// обновить экран после изменения или удаления категории
+function catsChanged(id){
+  const c=window._categories[id];
+  navStack.forEach(n=>{if(n.type==='products'&&n.catId===id&&c)n.catName=c.name;});
+  if(currentSubCatId===id&&!c)currentSubCatId='all';
+  const cur=navStack[navStack.length-1];
+  if(cur.type==='categories')renderCatsHome();
+  else if(!c&&cur.catId===id)history.back();
+  else{document.getElementById('header-title').textContent=cur.catName||'Товары';renderBreadcrumb();renderSubcatStrip();renderProducts();}
+  if(document.getElementById('catman-modal').classList.contains('open'))renderCatManage();
+}
+function openCatManage(){renderCatManage();document.getElementById('catman-modal').classList.add('open');}
+function renderCatManage(){
+  const all=Object.entries(window._categories||{}),prods=Object.values(window._products||{});
+  const row=([id,c],sub)=>`<div class="free-item" style="${sub?'padding-left:26px':''}" onclick="openCatModal('${id}',null)"><div>${sub?'↳ ':''}${esc2((c.emoji||'🗂️')+' '+(c.name||''))}<small>${prods.filter(p=>p.catId===id).length} товаров</small></div><b>✏️</b></div>`;
+  const top=all.filter(([,c])=>!c.parentId||!window._categories[c.parentId]);
+  document.getElementById('catman-list').innerHTML=top.map(t=>row(t)+all.filter(([,c])=>c.parentId===t[0]).map(x=>row(x,true)).join('')).join('')||'<div class="free-item"><div>Категорий пока нет</div></div>';
 }
 function buildCatSelect(){
   const sel=document.getElementById('f-cat');if(!sel)return;
@@ -3146,7 +3186,7 @@ function renderProducts(){
       priceHtml=minP===maxP?minP+' ₸':'от '+minP+' ₸';
       variantsHtml=`<div class="card-variants">${vArr.map(v=>`<span class="card-variant-chip">${v.weight||''}</span>`).join('')}</div>`;
     }
-    card.innerHTML=`${p.imageUrl?`<div class="card-img"><img src="${p.imageUrl}" alt="${p.name}" loading="lazy"></div>`:''}<div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${p.weight||'—'}${p.info?' · '+p.info:''}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
+    card.innerHTML=`${p.imageUrl?`<div class="card-img"><img src="${p.imageUrl}" alt="${p.name}" loading="lazy"></div>`:''}<div class="card-body"><div class="card-name">${p.name||''}</div><div class="card-weight">${[p.weight,p.info].filter(Boolean).join(' · ')}</div>${variantsHtml}<div class="card-price">${priceHtml}</div></div>`;
     card.onclick=()=>openProductModal(p);grid.appendChild(card);
   });
 }
@@ -3620,8 +3660,6 @@ async function lookupBarcodeExternal(barcode){
   for(const v of vars){
     try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name){const v0=snap.val();return {...(v0.tidy&&v0.imgChecked?v0:await save(v0)),fromCache:true}}}catch(e){}
   }
-  const nkt=await nktLookup(String(barcode).replace(/\D/g,''),st);
-  if(nkt)return save(nkt,'nkt');
   // 2. открытые базы товаров — все сразу, берём первый найденный результат
   const jobs=[];
   vars.forEach(v=>{OPEN_DBS.forEach(h=>jobs.push(openDbLookup(h,v,st)));jobs.push(upcItemDbLookup(v,st))});
@@ -3635,17 +3673,6 @@ async function lookupBarcodeExternal(barcode){
 }
 
 // Национальный каталог товаров Казахстана — через Worker (напрямую из браузера к нему не обращаемся)
-const NKT_ON=true; // временно, по просьбе владельца: условия использования не проверены
-async function nktLookup(code,st){
-  if(!NKT_ON||!AI_URL)return null;
-  try{
-    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({action:'nkt',barcode:code})},12000);
-    const j=await r.json();if(!r.ok||j.error)throw new Error(j.error||r.status);
-    st.nkt=j.found?'ok':(j.note||'нет в каталоге');
-    if(!j.found||!j.name)return null;
-    return{name:cleanProdName(j.name,j.weight),brand:j.brand||'',weight:j.weight||'',info:j.info||'',source:'nkt'};
-  }catch(e){st.nkt='недоступен';return null}
-}
 
 // запасной вариант: ИИ читает название с фото упаковки, штрихкод запоминается
 let modalSeq=0;
@@ -3674,7 +3701,7 @@ async function packPhoto(code,inp){
 function showPackBtn(code){const b=document.getElementById('pack-btn');b.dataset.code=code;b.style.display='block';}
 
 // единое оформление: тип товара -> категория, в названии только имя/марка
-const NAME_RULE='name — только собственное название или марка товара БЕЗ слова вида товара (печенье, вафли, молоко), без веса и вкуса (пример: «Печенье Oreo с шоколадной начинкой 56 г» -> name «Орео», info «шоколадная начинка», weight «56 г», category «Печенье»). Если своего названия нет — в name фирма-производитель. info — вкус, начинка, цвет, жирность. category — вид товара.';
+const NAME_RULE='name — только собственное название или марка товара БЕЗ слова вида товара (печенье, вафли, молоко), без веса и вкуса (пример: «Печенье Oreo с шоколадной начинкой 56 г» -> name «Орео», info «шоколад», weight «56 г», category «Печенье»). Если своего названия нет — в name фирма-производитель. info — вкус, начинка, цвет, жирность ОДНИМ-ДВУМЯ словами в именительном падеже, без «со вкусом», «с», «вкус», «начинка»: «со вкусом говядины» -> «говядина», «со вкусом сметаны и зелени» -> «сметана, зелень». category — вид товара.';
 async function tidyProd(d){
   if(!d||!d.name||!AI_URL)return d;
   const cats=Object.values(window._categories||{}).map(c=>c.name).filter(Boolean).join(', ');
@@ -3738,7 +3765,7 @@ async function aiLookupBarcode(barcode,st){
 function lookupWhy(){
   const st=window._lookupStatus||{ok:[],fail:[],ai:''};
   if(!st.ok.length)return 'Базы товаров не ответили (проверьте интернет). '+(st.ai||'');
-  return 'Открытые базы ответили, но такого штрихкода в них нет. '+(st.ai||'')+(st.nkt?' Нацкаталог: '+st.nkt+'.':'');
+  return 'Открытые базы ответили, но такого штрихкода в них нет. '+(st.ai||'');
 }
 
 async function showBarcodeLookupResult(barcode){
@@ -3756,7 +3783,7 @@ async function showBarcodeLookupResult(barcode){
       <div class="bc-card-body">
         <div class="bc-card-name">${data.name}</div>
         <div class="bc-card-sub">${[data.brand,data.weight,data.info].filter(Boolean).join(' · ')}</div>
-        <div class="bc-card-sub">Штрихкод: ${barcode}${data.source==='ai'?' · найдено через ИИ':data.source==='nkt'?' · из Нацкаталога':''}</div>
+        <div class="bc-card-sub">Штрихкод: ${barcode}${data.source==='ai'?' · найдено через ИИ':''}</div>
         <button class="save-btn" style="margin-top:14px" onclick="applyPendingBarcodeLookup()">➕ Добавить в каталог</button>
       </div>
     </div>`;
@@ -3968,7 +3995,7 @@ matches отсортируй по score от высокого к низкому.
           <div class="cam-result-img">${imgHtml}</div>
           <div class="cam-result-info">
             <div class="cam-result-name">${p.name}</div>
-            <div class="cam-result-sub" style="margin-bottom:2px">${p.weight||''}${catName?' · '+catName:''}</div>
+            <div class="cam-result-sub" style="margin-bottom:2px">${[p.weight,p.info,catName].filter(Boolean).join(' · ')}</div>
             ${reason?`<div style="font-size:11px;color:#aaa;font-weight:600">${reason}</div>`:''}
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
@@ -4624,7 +4651,7 @@ function invCandidates(it,max){
   return out.slice(0,max||3);
 }
 async function invAnalyze(b64s){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"только собственное название или марка БЕЗ слова вида товара (вид идёт в категорию), без веса, объёма, жирности, фасовки, цвета и вкуса. Пример: вместо Печенье Oreo с шоколадной начинкой 56г пиши Орео. Если своего названия нет — фирма-производитель","info":"вкус, начинка, цвет, жирность, тип упаковки кратко через запятую (вес и объём не писать; то, что уже в short_name, не повторять), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"вид товара (например Печенье, Вафли, Молоко) — название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"только собственное название или марка БЕЗ слова вида товара (вид идёт в категорию), без веса, объёма, жирности, фасовки, цвета и вкуса. Пример: вместо Печенье Oreo с шоколадной начинкой 56г пиши Орео. Если своего названия нет — фирма-производитель","info":"вкус, начинка, цвет, жирность, тип упаковки одним-двумя словами в именительном падеже без «со вкусом» (пример: говядина), через запятую (вес и объём не писать; то, что уже в short_name, не повторять), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"вид товара (например Печенье, Вафли, Молоко) — название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
   const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}])}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
