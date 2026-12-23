@@ -3338,7 +3338,7 @@ async function saveProduct(){
   const weight=document.getElementById('f-weight').value.trim();
   const priceRaw=document.getElementById('f-price').value;
   const price=parseFloat(priceRaw);
-  const catId=document.getElementById('f-cat').value;
+  let catId=document.getElementById('f-cat').value;
   const validVariants=currentVariants.filter(v=>v.weight&&v.price!==''&&!isNaN(parseFloat(v.price)));
   const validBarcodes=currentBarcodes.map(b=>(b.value||'').trim()).filter(Boolean);
   const num=v=>{const r=parseFloat(String(v==null?'':v).replace(',','.'));return isNaN(r)?null:r};
@@ -3356,6 +3356,7 @@ async function saveProduct(){
     if(multiRows.some(b=>isNaN(rowPrice(b)))){showToast('Укажите общую цену или цену у каждого вкуса');return;}
   }else if(!validVariants.length&&isNaN(price)){showToast('Заполните цену или добавьте варианты!');return;}
   const btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Сохранение...';
+  if(catId.indexOf('new:')===0){const c={catId:'',newCat:catId.slice(4)};try{await invEnsureCat(c);catId=c.catId;}catch(e){showToast('Ошибка категории: '+e.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
   let imageUrl=editingId&&window._products[editingId]?window._products[editingId].imageUrl||null:null;
   if(selFile){try{imageUrl=await uploadCloudinary(selFile);}catch(err){showToast('Ошибка фото: '+err.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
   else if(pendingLookupImageUrl){imageUrl=pendingLookupImageUrl;}
@@ -3606,14 +3607,15 @@ async function oldServiceLookup(code,st){
 async function lookupBarcodeExternal(barcode){
   const st=window._lookupStatus={ok:[],fail:[],ai:''};
   const vars=gtinVariants(barcode);
-  const save=(d,src)=>{
-    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',imageUrl:null,updatedAt:Date.now(),source:src||d.source||''};
+  const save=async(d,src)=>{
+    d=await tidyProd(d);
+    const c={name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||'',tidy:!!d.tidy,imageUrl:null,updatedAt:Date.now(),source:src||d.source||''};
     vars.forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),c).catch(()=>{}));
     return c;
   };
   // 1. кэш в своей базе (быстро и бесплатно при повторном сканировании)
   for(const v of vars){
-    try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name)return {...snap.val(),fromCache:true}}catch(e){}
+    try{const snap=await window._get(window._ref(window._db,'barcodeCache/'+v));if(snap.exists()&&snap.val().name){const v0=snap.val();return {...(v0.tidy?v0:await save(v0)),fromCache:true}}}catch(e){}
   }
   const nkt=await nktLookup(String(barcode).replace(/\D/g,''),st);
   if(nkt)return save(nkt,'nkt');
@@ -3648,11 +3650,11 @@ async function packPhoto(code,inp){
   try{
     const raw=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f)});
     const b64=await shrinkB64(raw,1600);
-    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:600,json:true,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Это упаковка товара. Прочитай только то, что видно. Ответь только JSON: {"name":"короткое название без веса, жирности и вкуса, или null","brand":"бренд","weight":"вес или объём с единицей","info":"вкус, цвет, жирность или пустая строка"}'}]}]})},30000);
+    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:600,json:true,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Это упаковка товара. Прочитай только то, что видно. Ответь только JSON: {"name":"название или null","brand":"бренд","weight":"вес или объём с единицей","info":"вкус, цвет, жирность или пустая строка","category":"вид товара"}. '+NAME_RULE+''}]}]})},30000);
     const j=await r.json();if(j.error)throw new Error(j.error);
     const t=(j.content||[]).map(c=>c.text||'').join(''),m=t.match(/\{[\s\S]*\}/),d=m?JSON.parse(m[0]):{};
     if(!d.name){showToast('Не получилось прочитать — снимите ближе');return}
-    const data={name:cleanProdName(d.name,d.weight),brand:d.brand||'',weight:d.weight||'',info:d.info||''};
+    const data=await tidyProd({name:cleanProdName(d.name,d.weight),brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||''});
     gtinVariants(code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},data)).catch(()=>{}));
     if(!document.getElementById('prod-modal').classList.contains('open'))openProductModal(null);
     fillFormWithLookup(code,data);document.getElementById('pack-btn').style.display='none';
@@ -3660,6 +3662,19 @@ async function packPhoto(code,inp){
   }catch(e){showToast('Ошибка: '+(e&&e.message||e))}
 }
 function showPackBtn(code){const b=document.getElementById('pack-btn');b.dataset.code=code;b.style.display='block';}
+
+// единое оформление: тип товара -> категория, в названии только имя/марка
+const NAME_RULE='name — только собственное название или марка товара БЕЗ слова вида товара (печенье, вафли, молоко), без веса и вкуса (пример: «Печенье Oreo с шоколадной начинкой 56 г» -> name «Орео», info «шоколадная начинка», weight «56 г», category «Печенье»). Если своего названия нет — в name фирма-производитель. info — вкус, начинка, цвет, жирность. category — вид товара.';
+async function tidyProd(d){
+  if(!d||!d.name||!AI_URL)return d;
+  const cats=Object.values(window._categories||{}).map(c=>c.name).filter(Boolean).join(', ');
+  try{
+    const r=await fetchT(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:400,json:true,messages:[{role:'user',content:'Оформи товар для магазина, ничего не выдумывай. '+NAME_RULE+' Если подходит категория из списка магазина, возьми её точное название: '+(cats||'список пуст')+'.\nДанные товара: '+JSON.stringify({name:d.name,brand:d.brand||'',weight:d.weight||'',info:d.info||''})+'\nОтветь только JSON: {"name":"","info":"","weight":"","category":""}'}]})},15000);
+    const j=await r.json(),m=String((j.content||[]).map(c=>c.text||'').join('')).match(/\{[\s\S]*\}/),o=m&&JSON.parse(m[0]);
+    if(!o||!o.name)return d;
+    return Object.assign({},d,{name:String(o.name),info:String(o.info||d.info||''),weight:String(o.weight||d.weight||''),category:String(o.category||''),tidy:true});
+  }catch(e){return d}
+}
 
 // ИИ-поиск товара по штрихкоду через интернет
 async function aiLookupBarcode(barcode,st){
@@ -3749,6 +3764,11 @@ function fillFormWithLookup(barcode,data){
   renderBarcodeRows();
   if(data.name)document.getElementById('f-name').value=data.name;
   if(data.weight)document.getElementById('f-weight').value=data.weight;
+  const sel=document.getElementById('f-cat'),cn=String(data.category||'').trim();
+  if(cn&&sel&&!sel.value){
+    const ex=Object.entries(window._categories||{}).find(([,c])=>(c.name||'').trim().toLowerCase()===cn.toLowerCase());
+    if(ex)sel.value=ex[0];else{const o=document.createElement('option');o.value='new:'+cn;o.textContent='🆕 '+cn;sel.appendChild(o);sel.value=o.value;}
+  }
   if(data.info&&!document.getElementById('f-info').value)document.getElementById('f-info').value=data.info;
   if(false&&data.imageUrl){
     selFile=null;pendingLookupImageUrl=data.imageUrl;
@@ -4572,7 +4592,7 @@ function invCandidates(it,max){
   return out.slice(0,max||3);
 }
 async function invAnalyze(b64s){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"КОРОТКОЕ название: только вид товара и бренд/марка в кавычках, БЕЗ веса, объёма, жирности, фасовки, упаковки и цвета/вкуса. Пример: вместо Творог зернистый \"Продукты Наших Ферм\" - 0,6% жир. ПАКЕТ 300г пиши Творог зернистый \"Продукты Наших Ферм\"","info":"доп. информация из полного названия: цвет, вкус, жирность, тип упаковки и т.п. кратко через запятую (вес и объём сюда не писать, они в weight), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"только собственное название или марка БЕЗ слова вида товара (вид идёт в категорию), без веса, объёма, жирности, фасовки, цвета и вкуса. Пример: вместо Печенье Oreo с шоколадной начинкой 56г пиши Орео. Если своего названия нет — фирма-производитель","info":"вкус, начинка, цвет, жирность, тип упаковки кратко через запятую (вес и объём не писать; то, что уже в short_name, не повторять), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"вид товара (например Печенье, Вафли, Молоко) — название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
   const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}])}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
@@ -4716,7 +4736,7 @@ function invPrefix(names){
 function invGroups(){
   const d=invData,gs=[],map={};
   d.items.forEach((it,i)=>{
-    const key=(!it.matchId&&it.price!=null&&!it.solo)?'p'+it.price:'i'+i;
+    const key=(!it.matchId&&it.price!=null&&!it.solo)?'p'+it.price+'|'+(it.catId||String(it.newCat||'').toLowerCase()):'i'+i; // разные виды товара не объединяем
     if(map[key])map[key].idx.push(i);else{map[key]={key,idx:[i]};gs.push(map[key]);}
   });
   gs.forEach(g=>{g.lead=g.idx[0];g.items=g.idx.map(i=>invData.items[i]);g.n=g.idx.length;g.qty=g.items.reduce((s,x)=>s+(x.qty||0),0);});
