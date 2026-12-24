@@ -402,11 +402,15 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 .qa-num{height:54px;font-size:26px;text-align:center;cursor:pointer}
 .qa-num.on{border-color:#f5b301}
 .qa-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 10px}
-.qa-keys button{height:44px;border:none;border-radius:12px;background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:21px;font-weight:900;cursor:pointer}
+.qa-keys button{height:40px;border:none;border-radius:12px;background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:21px;font-weight:900;cursor:pointer}
 .qa-btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:14px;border-radius:14px;border:2px solid var(--t-line);background:var(--t-card);color:var(--t-txt);font-family:inherit;font-size:15px;font-weight:900;cursor:pointer;margin-bottom:8px}
 .qa-btn.gold{background:#f5b301;border-color:#f5b301;color:#191306}
 .qa-shot{height:44vh;min-height:220px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:60px;border-radius:18px;background:var(--t-card);border:2px dashed var(--t-line);margin-bottom:12px;cursor:pointer}
 .qa-shot small{font-size:14px;color:var(--t-mut)}
+#qa-bc{border:2px solid var(--t-line);border-radius:12px;padding:7px 10px;margin-bottom:8px;background:var(--t-card);font-size:13px;font-weight:800;line-height:1.35}
+#qa-bc .num{font-size:20px;font-weight:900;letter-spacing:1.5px}
+#qa-bc.warn{border-color:#f5b301}#qa-bc.ok{border-color:#4caf50}#qa-bc.bad{border-color:#e5534b}
+#qa-bc .g{color:#6fcf73}#qa-bc .r{color:#ff8a80}#qa-bc .y{color:#f5b301}#qa-bc .m{color:var(--t-mut)}
 #qa-thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;cursor:pointer}
 .cat-pick-btn{width:100%;text-align:left;padding:12px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
 .catpick-h{color:var(--t-mut);font-size:13px;padding:6px 4px}
@@ -663,6 +667,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
     </div>
     <div id="qa-step2" style="display:none">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img id="qa-thumb" alt="" onclick="qaShoot()"><div id="qa-status" style="flex:1;font-size:13px;color:var(--t-mut)"></div><button type="button" class="qa-f" style="width:auto;font-size:13px" onclick="qaShoot()">📷 Фото</button><button type="button" class="qa-f" id="qa-code" style="width:auto;font-size:13px" onclick="qaScan()">▌▍▌</button></div>
+      <div id="qa-bc"></div>
       <div class="qa-row"><div><label>Категория</label><button type="button" class="qa-f" id="qa-cat" onclick="openCatPick('quick')"></button></div><div><label>Название</label><input class="qa-f" id="qa-name" autocomplete="off"></div></div>
       <div class="qa-row"><div><label>Вес</label><input class="qa-f" id="qa-weight" autocomplete="off"></div><div><label>Вкус</label><input class="qa-f" id="qa-info" autocomplete="off"></div></div>
       <div class="qa-row"><div><span class="qa-l">Кол-во</span><button type="button" class="qa-f qa-num" id="qa-qty" onclick="qaActive('qty')"></button></div><div><span class="qa-l">Цена, ₸</span><button type="button" class="qa-f qa-num" id="qa-price" style="color:#f5b301" onclick="qaActive('price')"></button></div></div>
@@ -3240,14 +3245,30 @@ function qaClose(){
   qa.seq++;qaEl('overlay').classList.remove('open');
 }
 function qaReset(keep){
-  qa.seq++;qa.code='';qa.askCode=true;qa.reading=null;qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
+  qa.seq++;qa.code='';qa.base=null;qa.askCode=true;qa.reading=null;qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
   if(!keep){qa.cat=qa.startCat||'';qa.qty='';qa.price='';qaEl('name').value='';qaEl('weight').value='';}
   qa.active='price';qa.fresh=true;qaShow(keep?2:1);qaDraw();
 }
 function qaShow(n){qaEl('step1').style.display=n===1?'':'none';qaEl('step2').style.display=n===2?'':'none';qaEl('overlay').scrollTop=0;}
 function qaThumb(src){const i=qaEl('thumb');if(qa.thumb.indexOf('blob:')===0)URL.revokeObjectURL(qa.thumb);qa.thumb=src;i.style.display=src?'':'none';if(src)i.src=src;else i.removeAttribute('src');}
 function qaCatName(v){if(!v)return'Выбрать';if(v.indexOf('new:')===0)return'🆕 '+v.slice(4);const c=(window._categories||{})[v];return c?c.name:'Выбрать';}
+// контрольная цифра EAN-8 / UPC-A / EAN-13 / GTIN-14
+function bcValid(c){
+  if(![8,12,13,14].includes(c.length))return null;
+  const d=c.split('').map(Number),chk=d.pop();
+  return (10-d.reverse().reduce((s,x,i)=>s+x*(i%2?1:3),0)%10)%10===chk;
+}
+function qaBcDraw(){
+  const el=qaEl('bc'),c=qa.code,v=c?bcValid(c):null,b=qa.base;
+  el.className=!c?(b?'bad':''):v===false?'bad':b&&b.c==='y'?'warn':v?'ok':'';
+  let h='';
+  if(c)h='<div class="num">'+esc2(c)+'</div><div class="'+(v?'g':v===false?'r':'y')+'">'+(v?'✅ Штрихкод правильный':v===false?'❌ Штрихкод неверный — отсканируйте ещё раз':'⚠️ Нестандартный код — сравните цифры с упаковкой')+'</div>';
+  else h='<span class="m">Штрихкод не указан</span>';
+  if(b)h+='<div class="'+b.c+'">'+esc2(b.t)+'</div>';
+  el.innerHTML=h;
+}
 function qaDraw(){
+  qaBcDraw();
   qaEl('code').textContent=qa.code?'▌▍▌ ✓':'▌▍▌';
   qaEl('count').textContent=qa.count?'Добавлено: '+qa.count:'';
   qaEl('cat').textContent=qaCatName(qa.cat)+' ▾';
@@ -3293,7 +3314,7 @@ function qaUse(f){
     try{
       const d=await readPack(f);if(seq!==qa.seq)return null;
       if(!d){qaEl('status').textContent='Название не прочиталось — впишите или переснимите';return null;}
-      qaFill(d);qaCache(qa.code,d);qaEl('status').textContent='✅ Проверьте и укажите цену';
+      qaFill(d);qaEl('status').textContent='✅ Проверьте и укажите цену';
       return d;
     }catch(e){if(seq===qa.seq)qaEl('status').textContent='Фото добавлено, прочитать не получилось — впишите вручную';return null;}
   })();
@@ -3307,21 +3328,28 @@ async function qaBarcode(code){
     const[id,p]=hit;
     if(confirm('Такой товар уже есть: '+(p.name||'товар')+(p.info?' · '+p.info:'')+', '+(p.price||0)+' ₸.\nОткрыть его, чтобы изменить остаток или цену?')){
       qa.seq++;qaEl('overlay').classList.remove('open');openProductModal({id,...p});
-    }else qaEl('status').textContent='⚠️ Этот штрихкод уже есть в базе';
+    }else{qa.code='';qa.base={c:'r',t:'❌ '+code+' уже привязан к «'+(p.name||'товар')+'»'};qaShow(2);qaDraw();}
     return;
   }
-  qa.code=code;qaShow(2);qaDraw();
-  const seq=qa.seq,read=qa.reading?await qa.reading:null;
-  if(seq!==qa.seq||qa.code!==code)return;
-  if(read){qaCache(code,read);return;}
-  if(qaEl('name').value.trim())return;
-  qaEl('status').textContent='⏳ Ищу по штрихкоду '+code+'…';
+  qa.code=code;qa.base={c:'m',t:'⏳ Сверяю с базами товаров…'};qaShow(2);qaDraw();
+  const seq=qa.seq,stale=()=>seq!==qa.seq||qa.code!==code;
+  const read=qa.reading?await qa.reading:null;if(stale())return;
   let d=null;try{d=await lookupBarcodeExternal(code);}catch(e){}
-  if(seq!==qa.seq||qa.code!==code)return;
-  if(!d){qaEl('status').textContent=qa.file?'Штрихкод записан. Название впишите вручную':'Штрихкод не найден — нажмите «Фото» и снимите упаковку';return;}
-  qaFill(d);
-  if(d.imageUrl&&!qa.file){qa.imageUrl=d.imageUrl;qaThumb(d.imageUrl);}
-  qaEl('status').textContent='✅ Проверьте и укажите цену';
+  if(stale())return;
+  if(!d){
+    qa.base={c:'m',t:'В базах не нашёл — это не значит, что код неверный'};
+    if(!qa.file&&!qaEl('name').value.trim())qaEl('status').textContent='Нажмите «Фото» и снимите упаковку';
+  }else{
+    const mine=catWords([qaEl('name').value,read&&read.brand].filter(Boolean).join(' ')),theirs=catWords(d.name+' '+(d.brand||''));
+    const full=[d.name,d.info,d.weight].filter(Boolean).join(' · ');
+    if(!mine.length){
+      qa.base={c:'g',t:'✅ В базе: '+full};qaFill(d);
+      if(d.imageUrl&&!qa.file){qa.imageUrl=d.imageUrl;qaThumb(d.imageUrl);}
+      qaEl('status').textContent='✅ Проверьте и укажите цену';
+    }else if(mine.some(w=>theirs.some(t=>catStem(w)===catStem(t))))qa.base={c:'g',t:'✅ Совпадает с фото: '+full};
+    else qa.base={c:'y',t:'⚠️ В базе числится: '+full+' — проверьте, тот ли товар'};
+  }
+  qaDraw();
 }
 // сохраняем без ожидания сети: следующий товар можно снимать сразу, фото догружается само
 function qaSave(sameAgain){
@@ -3330,6 +3358,7 @@ function qaSave(sameAgain){
   if(!name){showToast('Введите название');return;}
   if(!(price>0)){showToast('Введите цену');qaActive('price');return;}
   if(qa.code&&Object.values(window._products||{}).some(p=>productHasBarcode(p,qa.code))){showToast('Этот штрихкод уже есть в базе');return;}
+  if(qa.code&&bcValid(qa.code)===false&&!confirm('Штрихкод '+qa.code+' неверный. Всё равно сохранить?'))return;
   const low=t=>String(t||'').trim().toLowerCase();
   if(Object.values(window._products||{}).some(p=>low(p.name)===low(name)&&low(p.info)===low(info)&&low(p.weight)===low(weight))&&!confirm('Такой товар уже есть. Добавить ещё один?'))return;
   const fail=e=>showToast('Не сохранилось «'+name+'»: '+(e&&e.message||e));
@@ -3343,6 +3372,7 @@ function qaSave(sameAgain){
   const nr=window._push(window._ref(window._db,'products')),id=nr.key,file=qa.file;
   const d={name,weight,info,price,catId:catId||'',emoji:'📦',imageUrl:(!file&&qa.imageUrl)||null,qty:isNaN(qty)?0:qty,supplier:null,cost:null,updatedAt:Date.now(),barcodes:qa.code?{b0:qa.code}:null,barcode:qa.code||null,flavors:null,variants:null};
   window._set(nr,d).catch(fail);window._products[id]=d;
+  if(qa.code&&bcValid(qa.code)!==false)qaCache(qa.code,{name,weight,info,brand:''});
   qa.count++;qaReset(sameAgain);
   qaShoot(); // камера сразу для следующего (только из нажатия кнопки)
   if(file)uploadCloudinary(file).then(url=>{if(!window._products[id])return;window._products[id].imageUrl=url;return window._set(window._ref(window._db,'products/'+id+'/imageUrl'),url)}).catch(()=>showToast('Фото не загрузилось: '+name));
