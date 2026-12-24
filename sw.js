@@ -1,5 +1,5 @@
 // Dastan Shop — офлайн-режим. Версия кэша: меняйте при обновлении приложения.
-const V="dastan-shop-v56";
+const V="dastan-shop-v57";
 const SHELL=[self.registration.scope,'index.html','kassa.html','kassa.webmanifest','icons/kassa-192.png'];
 const PRE=['https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js','https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js'];
 self.addEventListener('install',e=>{

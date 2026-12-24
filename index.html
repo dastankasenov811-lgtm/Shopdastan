@@ -266,6 +266,7 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 /* ===================== BARCODE SCANNER ===================== */
 #barcode-overlay{display:none;position:fixed;inset:0;background:#000;z-index:250;flex-direction:column}
 #barcode-overlay.open{display:flex}
+#bc-nocode{display:none;flex-shrink:0;margin:10px 16px 18px;padding:16px;border:none;border-radius:16px;background:#f5b301;color:#191306;font-family:inherit;font-size:17px;font-weight:900;cursor:pointer;position:relative;z-index:5}
 #bc-video{width:100%;flex:1;object-fit:cover;background:#000}
 .bc-frame{position:absolute;top:50%;left:50%;transform:translate(-50%,-58%);width:280px;height:150px;border:3px solid #e8c547;border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.45);pointer-events:none}
 .bc-status{position:absolute;top:50%;left:50%;transform:translate(-50%,72px);color:#fff;font-size:14px;font-weight:700;font-family:'Nunito',sans-serif;text-align:center;pointer-events:none;width:82%}
@@ -658,11 +659,10 @@ body{background:var(--t-bg);color:var(--t-txt)}
     <div id="qa-step1">
       <div class="qa-shot" onclick="qaShoot()">📷<small>Снимите лицевую сторону товара</small></div>
       <button type="button" class="qa-btn gold" onclick="qaShoot()">📷 Снять</button>
-      <button type="button" class="qa-btn" onclick="openBarcodeScanner('quick')">▌▍▌ Штрихкод</button>
-      <button type="button" class="qa-btn" onclick="qaShow(2)">Без фото</button>
+      <button type="button" class="qa-btn" onclick="qaNoPhoto()">Без фото</button>
     </div>
     <div id="qa-step2" style="display:none">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img id="qa-thumb" alt="" onclick="qaShoot()"><div id="qa-status" style="flex:1;font-size:13px;color:var(--t-mut)"></div><button type="button" class="qa-f" style="width:auto;font-size:13px" onclick="qaShoot()">📷 Переснять</button></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img id="qa-thumb" alt="" onclick="qaShoot()"><div id="qa-status" style="flex:1;font-size:13px;color:var(--t-mut)"></div><button type="button" class="qa-f" style="width:auto;font-size:13px" onclick="qaShoot()">📷 Фото</button><button type="button" class="qa-f" id="qa-code" style="width:auto;font-size:13px" onclick="qaScan()">▌▍▌</button></div>
       <div class="qa-row"><div><label>Категория</label><button type="button" class="qa-f" id="qa-cat" onclick="openCatPick('quick')"></button></div><div><label>Название</label><input class="qa-f" id="qa-name" autocomplete="off"></div></div>
       <div class="qa-row"><div><label>Вес</label><input class="qa-f" id="qa-weight" autocomplete="off"></div><div><label>Вкус</label><input class="qa-f" id="qa-info" autocomplete="off"></div></div>
       <div class="qa-row"><div><span class="qa-l">Кол-во</span><button type="button" class="qa-f qa-num" id="qa-qty" onclick="qaActive('qty')"></button></div><div><span class="qa-l">Цена, ₸</span><button type="button" class="qa-f qa-num" id="qa-price" style="color:#f5b301" onclick="qaActive('price')"></button></div></div>
@@ -750,12 +750,13 @@ body{background:var(--t-bg);color:var(--t-txt)}
 <div id="barcode-overlay">
   <div class="bc-topbar">
     <button class="bc-close-btn" onclick="closeBarcodeScanner()">✕</button>
-    <button class="bc-manual-btn" onclick="closeBarcodeScanner();openCamModal()">🤖 Фото-поиск</button>
+    <button class="bc-manual-btn" id="bc-photo-btn" onclick="closeBarcodeScanner();openCamModal()">🤖 Фото-поиск</button>
     <button class="bc-manual-btn" onclick="barcodeManualEntry()">✏️ Вручную</button>
   </div>
   <video id="bc-video" autoplay playsinline muted></video>
   <div class="bc-frame"></div>
   <div class="bc-status" id="bc-status">Наведите камеру на штрихкод…</div>
+  <button type="button" id="bc-nocode" onclick="closeBarcodeScanner()">Без штрихкода →</button>
 </div>
 
 <!-- BARCODE RESULT MODAL -->
@@ -797,7 +798,6 @@ body{background:var(--t-bg);color:var(--t-txt)}
   <div class="modal-sheet">
     <div class="modal-handle"></div>
     <div class="modal-title" id="prod-modal-title">Новый товар</div>
-    <button type="button" class="qa-btn gold" id="qa-open" onclick="qaOpen()">⚡ Быстрое добавление (много товаров)</button>
     <label class="save-btn pack-btn" id="pack-btn">📷 Заполнить по фото товара<input type="file" accept="image/*" capture="environment" hidden onchange="packPhoto(document.getElementById('pack-btn').dataset.code,this)"></label>
     <button type="button" class="cam-gallery-open-btn" id="bc-quickfill-btn" style="display:none;margin-bottom:14px;border-color:#e8c547;background:#fff9e6;color:#1a1a2e" onclick="scanBarcodeIntoForm()">📷 Заполнить по штрихкоду</button>
     <div class="img-upload-row-big">
@@ -3225,19 +3225,22 @@ function buildCatSelect(){
 // ---- БЫСТРОЕ ДОБАВЛЕНИЕ: снял -> цена -> следующий ----
 let qa={seq:0,code:'',file:null,imageUrl:'',cat:'',qty:'',price:'',active:'price',fresh:true,count:0,thumb:''};
 const qaEl=i=>document.getElementById('qa-'+i);
-function qaOpen(){
+function qaOpen(noShoot){
   const cat=catTarget();
   document.getElementById('prod-modal').classList.remove('open');
-  qa.count=0;qaReset(false);qa.cat=cat;qa.startCat=cat;qaDraw();
+  qa.count=0;qa.startCat=cat;qaReset(false);
   qaEl('overlay').classList.add('open');
+  if(!noShoot)qaShoot(); // сначала фото
 }
+function qaScan(){openBarcodeScanner('quick');}
+function qaNoPhoto(){qa.askCode=false;qaShow(2);qaScan();}
 function qaDirty(){return qaEl('step2').style.display!=='none'&&!!(qaEl('name').value.trim()||qa.price||qa.file);}
 function qaClose(){
   if(qaDirty()&&!confirm('Этот товар не сохранён. Закрыть?'))return;
   qa.seq++;qaEl('overlay').classList.remove('open');
 }
 function qaReset(keep){
-  qa.seq++;qa.code='';qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
+  qa.seq++;qa.code='';qa.askCode=true;qa.reading=null;qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
   if(!keep){qa.cat=qa.startCat||'';qa.qty='';qa.price='';qaEl('name').value='';qaEl('weight').value='';}
   qa.active='price';qa.fresh=true;qaShow(keep?2:1);qaDraw();
 }
@@ -3245,6 +3248,7 @@ function qaShow(n){qaEl('step1').style.display=n===1?'':'none';qaEl('step2').sty
 function qaThumb(src){const i=qaEl('thumb');if(qa.thumb.indexOf('blob:')===0)URL.revokeObjectURL(qa.thumb);qa.thumb=src;i.style.display=src?'':'none';if(src)i.src=src;else i.removeAttribute('src');}
 function qaCatName(v){if(!v)return'Выбрать';if(v.indexOf('new:')===0)return'🆕 '+v.slice(4);const c=(window._categories||{})[v];return c?c.name:'Выбрать';}
 function qaDraw(){
+  qaEl('code').textContent=qa.code?'▌▍▌ ✓':'▌▍▌';
   qaEl('count').textContent=qa.count?'Добавлено: '+qa.count:'';
   qaEl('cat').textContent=qaCatName(qa.cat)+' ▾';
   ['qty','price'].forEach(k=>{qaEl(k).textContent=qa[k]||'—';qaEl(k).classList.toggle('on',qa.active===k);});
@@ -3277,25 +3281,44 @@ async function readPack(file){
   if(!d.name)return null;
   return{name:cleanProdName(d.name,d.weight),brand:d.brand||'',weight:d.weight||'',info:d.info||'',category:d.category||''};
 }
-async function qaPhoto(inp){
+function qaPhoto(inp){
   const f=inp.files&&inp.files[0];if(!f)return;
+  qaUse(f);
+  if(qa.askCode){qa.askCode=false;qaScan();} // после фото сам открывается сканер
+}
+function qaUse(f){
   qa.file=f;qa.imageUrl='';qaThumb(URL.createObjectURL(f));qaShow(2);
   const seq=++qa.seq;qaEl('status').textContent='⏳ Читаю фото… цену можно вводить сразу';
-  try{
-    const d=await readPack(f);if(seq!==qa.seq)return;
-    if(!d){qaEl('status').textContent='Название не прочиталось — впишите или переснимите';return;}
-    if(qa.code)gtinVariants(qa.code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},d)).catch(()=>{}));
-    qaFill(d);qaEl('status').textContent='✅ Проверьте и укажите цену';
-  }catch(e){if(seq===qa.seq)qaEl('status').textContent='Фото добавлено, прочитать не получилось — впишите вручную';}
+  qa.reading=(async()=>{
+    try{
+      const d=await readPack(f);if(seq!==qa.seq)return null;
+      if(!d){qaEl('status').textContent='Название не прочиталось — впишите или переснимите';return null;}
+      qaFill(d);qaCache(qa.code,d);qaEl('status').textContent='✅ Проверьте и укажите цену';
+      return d;
+    }catch(e){if(seq===qa.seq)qaEl('status').textContent='Фото добавлено, прочитать не получилось — впишите вручную';return null;}
+  })();
+}
+function qaCache(code,d){
+  if(code&&d)gtinVariants(code).forEach(v=>window._set(window._ref(window._db,'barcodeCache/'+v),Object.assign({imageUrl:null,updatedAt:Date.now(),source:'photo'},d)).catch(()=>{}));
 }
 async function qaBarcode(code){
-  const hit=Object.values(window._products||{}).find(p=>productHasBarcode(p,code));
-  if(hit){showToast('Уже есть в базе: '+(hit.name||'товар')+(hit.info?' · '+hit.info:''));return;}
-  qa.code=code;qaShow(2);
-  const seq=++qa.seq;qaEl('status').textContent='⏳ Ищу по штрихкоду '+code+'…';
+  const hit=Object.entries(window._products||{}).find(([,p])=>productHasBarcode(p,code));
+  if(hit){
+    const[id,p]=hit;
+    if(confirm('Такой товар уже есть: '+(p.name||'товар')+(p.info?' · '+p.info:'')+', '+(p.price||0)+' ₸.\nОткрыть его, чтобы изменить остаток или цену?')){
+      qa.seq++;qaEl('overlay').classList.remove('open');openProductModal({id,...p});
+    }else qaEl('status').textContent='⚠️ Этот штрихкод уже есть в базе';
+    return;
+  }
+  qa.code=code;qaShow(2);qaDraw();
+  const seq=qa.seq,read=qa.reading?await qa.reading:null;
+  if(seq!==qa.seq||qa.code!==code)return;
+  if(read){qaCache(code,read);return;}
+  if(qaEl('name').value.trim())return;
+  qaEl('status').textContent='⏳ Ищу по штрихкоду '+code+'…';
   let d=null;try{d=await lookupBarcodeExternal(code);}catch(e){}
-  if(seq!==qa.seq)return;
-  if(!d){qaEl('status').textContent='Штрихкод не найден — нажмите «Переснять» и снимите упаковку';return;}
+  if(seq!==qa.seq||qa.code!==code)return;
+  if(!d){qaEl('status').textContent=qa.file?'Штрихкод записан. Название впишите вручную':'Штрихкод не найден — нажмите «Фото» и снимите упаковку';return;}
   qaFill(d);
   if(d.imageUrl&&!qa.file){qa.imageUrl=d.imageUrl;qaThumb(d.imageUrl);}
   qaEl('status').textContent='✅ Проверьте и укажите цену';
@@ -3456,10 +3479,11 @@ function renderProducts(){
 
 // ---- PRODUCT MODAL ----
 function openProductModal(p){
+  if(!p){qaOpen();return;} // новый товар добавляется только быстрым добавлением
   editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;photoRemoved=false;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
-  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='block';document.getElementById('pack-btn').dataset.code='';modalSeq++;document.getElementById('qa-open').style.display=p?'none':'block';
+  document.getElementById('bc-quickfill-btn').style.display=p?'none':'block';document.getElementById('pack-btn').style.display='block';document.getElementById('pack-btn').dataset.code='';modalSeq++;
   document.getElementById('f-cat').value='';buildCatSelect();
   const cur=navStack[navStack.length-1];const defCat=p?p.catId:catTarget();
   if(defCat){document.getElementById('f-cat').value=defCat;catBtnSync();}
@@ -3758,6 +3782,8 @@ async function loadBarcodeDetector(){
 function openBarcodeScanner(mode,rowId){
   barcodeScanMode=mode; // 'lookup' (header, быстрая проверка цены) | 'add' (заполнение формы товара)
   pendingBarcodeRowId=rowId||null;
+  document.getElementById('bc-nocode').style.display=mode==='quick'?'block':'none';
+  document.getElementById('bc-photo-btn').style.display=mode==='quick'?'none':'';
   document.getElementById('barcode-overlay').classList.add('open');
   document.getElementById('bc-status').textContent='Запуск камеры…';
   startBarcodeCam();
@@ -3942,7 +3968,7 @@ async function lookupBarcodeExternal(barcode){
 let modalSeq=0;
 async function packPhoto(code,inp){
   const f=inp.files&&inp.files[0];inp.value='';if(!f)return;
-  if(!document.getElementById('prod-modal').classList.contains('open'))openProductModal(null);
+  if(!document.getElementById('prod-modal').classList.contains('open')){qaOpen(true);qa.code=code||'';qa.askCode=false;qaUse(f);return;}
   else if(!code&&!multiMode)code=((currentBarcodes.find(b=>(b.value||'').trim())||{}).value||'').trim();
   handleFile({target:{files:[f]}}); // этот же снимок становится фото карточки
   const seq=modalSeq;
@@ -4059,9 +4085,11 @@ async function showBarcodeLookupResult(barcode){
 function closeBarcodeResultModal(){document.getElementById('bc-result-modal').classList.remove('open');}
 function applyPendingBarcodeLookup(){
   const pending=window._pendingBarcodeLookup;closeBarcodeResultModal();
-  openProductModal(null);
-  if(pending&&pending.data)fillFormWithLookup(pending.barcode,pending.data);
-  else if(pending){currentBarcodes=[{bid:'tmp_'+Date.now(),value:pending.barcode}];renderBarcodeRows();}
+  qaOpen(true);if(!pending)return;
+  qa.code=pending.barcode;qa.askCode=false;qaShow(2);
+  const d=pending.data;
+  if(d){qaFill(d);if(d.imageUrl){qa.imageUrl=d.imageUrl;qaThumb(d.imageUrl);}}
+  qaDraw();
 }
 
 async function fillFormFromBarcodeLookup(barcode){
