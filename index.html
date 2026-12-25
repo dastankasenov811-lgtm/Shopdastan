@@ -832,6 +832,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
       <div id="barcodes-list"></div>
       <button type="button" class="variant-add-btn" id="barcode-add-btn" onclick="addBarcodeRow()">＋ Добавить штрихкод</button>
     </div>
+    <div class="field" id="f-codes-field" style="display:none"><label>Номер по накладной</label><div id="f-codes"></div></div>
     <div class="price-qty-row">
       <div><label class="price-label">Цена (₸)</label><input type="number" inputmode="decimal" class="price-input" id="f-price" placeholder="0"></div>
       <div><label class="price-label">Остаток (шт)</label><input type="number" inputmode="decimal" class="price-input" id="f-qty" placeholder="0"></div>
@@ -1360,7 +1361,7 @@ const invList=()=>ent(R.deliveries).map(([id,d])=>Object.assign({},d,{id})).filt
 function invSearch(v){invQ=v;render();const e=$('#inv_q');if(e){e.focus();e.setSelectionRange(v.length,v.length)}}
 function viewInv(){
   const q=invQ.trim().toLowerCase();let l=invList();
-  if(q)l=l.filter(d=>String(d.company||'').toLowerCase().includes(q)||(d.items||[]).some(i=>((i.name||'')+' '+(i.fullName||'')).toLowerCase().includes(q)));
+  if(q)l=l.filter(d=>String(d.company||'').toLowerCase().includes(q)||(d.items||[]).some(i=>((i.name||'')+' '+(i.fullName||'')+' '+(i.code||'')).toLowerCase().includes(q)));
   let html='',last='';
   l.forEach(d=>{const[y,m]=d.date.split('-'),key=(MO[+m-1]||'').toUpperCase()+' '+y;
     if(key!==last){html+=`<div class="muted sec">${key}</div>`;last=key}
@@ -1388,7 +1389,7 @@ function invShow(){
   <label>Поставщик</label><input value="${esc(e.company||'')}" oninput="invE.company=this.value">
   <div class="row"><div><label>Дата</label><input type="date" value="${esc(e.date||'')}" oninput="invE.date=this.value"></div><div><label>Сумма, ₸</label><input id="ie_total" type="number" inputmode="decimal" value="${num(e.amount)}" oninput="invE.amount=parseFloat(this.value)||0"></div></div>
   <label>Товары: цену и количество можно править</label>
-  ${(e.items||[]).map((it,i)=>`<div class="ii"><div class="ii-n">${esc(invLineName(it))}</div>
+  ${(e.items||[]).map((it,i)=>`<div class="ii"><div class="ii-n">${esc(invLineName(it))}${it.code?' <span class="muted">№ '+esc(it.code)+'</span>':''}</div>
    <div class="row"><div><label>пришло, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.price)}" onchange="invIt(${i},'price',this.value)"></div>
    <div><label>с наценкой, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.salePrice)}" onchange="invIt(${i},'salePrice',this.value)"></div>
    <div><label>кол-во, ${esc(it.unit||'шт')}</label><input type="number" inputmode="decimal" step="any" value="${num(it.qty)}" onchange="invIt(${i},'qty',this.value)"></div></div>
@@ -2177,7 +2178,7 @@ function woFormShow(){
 function wfKeep(){const q=($('#wf_q')||{}).value,d=($('#wf_d')||{}).value;woFormShow();if(q!=null)$('#wf_q').value=q;if(d)$('#wf_d').value=d;wfPv()}
 function wfSearch(v){
   const q=v.trim().toLowerCase(),el=$('#wf_res');if(!el)return;
-  const r=q?ent(R.products).filter(([,p])=>(p.name||'').toLowerCase().includes(q)||(p.info||'').toLowerCase().includes(q)||String(p.barcode||'').includes(q)||Object.values(p.barcodes||{}).some(c=>String(c).includes(q))).slice(0,8):[];
+  const r=q?ent(R.products).filter(([,p])=>(p.name||'').toLowerCase().includes(q)||(p.info||'').toLowerCase().includes(q)||String(p.barcode||'').includes(q)||Object.values(p.barcodes||{}).some(c=>String(c).includes(q))||Object.values(p.codes||{}).some(x=>String((x&&x.c)||'').toLowerCase().includes(q))).slice(0,8):[];
   el.innerHTML=r.map(([id,p])=>`<div class="item" onclick="wf.pid='${id}';wfKeep()"><div class="m">${esc(p.name)}<div class="muted">${esc([p.weight,p.info].filter(Boolean).join(' · '))}</div></div><span class="muted">остаток ${Number(p.qty)||0}</span></div>`).join('');
 }
 function wfPv(){
@@ -3075,7 +3076,7 @@ function onHomeSearch(){
   const cats=window._categories,prods=window._products;
   const counts={};Object.values(prods).forEach(p=>{if(p.catId){counts[p.catId]=(counts[p.catId]||0)+1;}});
   const matchCats=Object.entries(cats).filter(([id,c])=>c.name?.toLowerCase().includes(q));
-  const matchProds=Object.entries(prods).filter(([id,p])=>p.name?.toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q)));
+  const matchProds=Object.entries(prods).filter(([id,p])=>p.name?.toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q))||prodHasCode(p,q));
   let html='';
   if(matchCats.length){
     html+=`<div class="search-section-title">📂 Категории</div>`;
@@ -3455,7 +3456,7 @@ function openFreePick(){
 }
 function renderFree(){
   const q=document.getElementById('free-search').value.trim().toLowerCase();
-  const list=freeProducts().filter(([,p])=>!q||(p.name||'').toLowerCase().includes(q)||(p.info||'').toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q))).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru'));
+  const list=freeProducts().filter(([,p])=>!q||(p.name||'').toLowerCase().includes(q)||(p.info||'').toLowerCase().includes(q)||(/^\d{6,}$/.test(q)&&productHasBarcode(p,q))||prodHasCode(p,q)).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru'));
   document.getElementById('free-list').innerHTML=list.length?list.map(([id,p])=>`<label class="free-item"><input type="checkbox" ${freeSel.has(id)?'checked':''} onchange="toggleFree('${id}',this.checked)"><div>${esc2(p.name||'Товар')}<small>${esc2([p.weight,p.info].filter(Boolean).join(' · '))}</small></div><b>${p.price||0} ₸</b></label>`).join(''):'<div class="free-item"><div>'+(q?'Ничего не найдено':'Все товары уже в категориях')+'</div></div>';
   freeBtn();
 }
@@ -3486,7 +3487,7 @@ function renderProducts(){
     if(currentSubCatId!=='all')return p.catId===currentSubCatId;
     return p.catId===catId||subcatIds.includes(p.catId);
   });
-  if(search)prods=prods.filter(p=>p.name?.toLowerCase().includes(search)||(/^\d{6,}$/.test(search)&&productHasBarcode(p,search)));
+  if(search)prods=prods.filter(p=>p.name?.toLowerCase().includes(search)||(/^\d{6,}$/.test(search)&&productHasBarcode(p,search))||prodHasCode(p,search));
   const total=prods.length;
   const grid=document.getElementById('product-grid'),empty=document.getElementById('empty-state');
   if(prods.length===0){grid.style.display='none';empty.style.display='block';document.getElementById('empty-text').textContent=search?'Ничего не найдено':'Нет товаров';return;}
@@ -3525,6 +3526,7 @@ function openProductModal(p){
   document.getElementById('save-btn').disabled=false;document.getElementById('save-btn').textContent=p?'Сохранить изменения':'Добавить товар';
   document.getElementById('delete-btn').style.display=p?'block':'none';
   document.getElementById('file-input').value='';document.getElementById('prod-modal').classList.add('open');
+  currentCodes=prodCodes(p);renderCodes();
   // barcodes (multi)
   let barcodeRows=[];
   if(p){
@@ -3552,6 +3554,14 @@ function setWeightUnit(unit){
   inp.value=val?(val+' '+unit):unit;
   inp.focus();
 }
+
+// ---- НОМЕРА ПО НАКЛАДНОЙ в карточке ----
+var currentCodes=[];
+function renderCodes(){
+  document.getElementById('f-codes-field').style.display=currentCodes.length?'':'none';
+  document.getElementById('f-codes').innerHTML=currentCodes.map((x,i)=>'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><div><b>№ '+esc2(x.c)+'</b>'+(x.s?' · '+esc2(x.s):'')+'</div><button type="button" class="variant-del" onclick="removeCode('+i+')">🗑</button></div>').join('');
+}
+function removeCode(i){currentCodes.splice(i,1);renderCodes();}
 
 // ---- MULTI BARCODES ----
 function addBarcodeRow(){
@@ -3726,7 +3736,7 @@ async function saveProduct(){
       for(let i=0;i<multiRows.length;i++){
         const b=multiRows[i],code=(b.value||'').trim(),fl=(b.flavor||'').trim(),q=num(b.qty);
         const keep=(i===0&&editingId&&window._products[editingId])||{};
-        const d={name,weight,info:fl||sharedInfo,price:rowPrice(b),catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:q!=null?q:(keep.qty||0),supplier:keep.supplier||null,cost:keep.cost!=null?keep.cost:null,updatedAt:Date.now(),barcodes:code?{b0:code}:null,barcode:code||null,flavors:null,variants:null};
+        const d={name,weight,info:fl||sharedInfo,price:rowPrice(b),catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:q!=null?q:(keep.qty||0),supplier:keep.supplier||null,cost:keep.cost!=null?keep.cost:null,updatedAt:Date.now(),barcodes:code?{b0:code}:null,barcode:code||null,codes:i===0&&editingId?codesObj(currentCodes):null,flavors:null,variants:null};
         if(i===0&&editingId)await window._set(window._ref(window._db,'products/'+editingId),d);
         else await window._set(window._push(window._ref(window._db,'products')),d);
         n++;
@@ -3749,6 +3759,7 @@ async function saveProduct(){
     data.barcodes=null;data.barcode=null;
   }
   data.flavors=null;
+  data.codes=codesObj(currentCodes);
   if(validVariants.length){
     const variantsObj={};
     validVariants.forEach(v=>{
@@ -4452,7 +4463,7 @@ function aiRender(){
   h+=aiChat.map(m=>'<div class="aim '+(m.role==='user'?'u':'a')+'">'+(m.html||aiFmt(m.content))+'</div>').join('');
   if(aiBusy)h+='<div class="aim a w">Думаю…</div>';
   box.innerHTML=h;box.scrollTop=box.scrollHeight;
-  document.getElementById('ai-chips').innerHTML='<button class="aic-chip" onclick="invOpenPicker()">📄 Накладная</button><button class="aic-chip" onclick="closeChat();openCamModal()">📷 Поиск по фото</button>'+['Сводка по каталогу','Ближайшие поставки','Чего не хватает в каталоге?','Идеи для акций'].map(t=>'<button class="aic-chip" onclick="aiSend(\''+t+'\')">'+t+'</button>').join('');
+  document.getElementById('ai-chips').innerHTML='<button class="aic-chip" onclick="invOpenPicker()">📄 Накладная</button><button class="aic-chip" onclick="closeChat();openCamModal()">📷 Поиск по фото</button><button class="aic-chip" onclick="closeChat();codesCleanup()">🔢 Проверить штрихкоды</button>'+['Сводка по каталогу','Ближайшие поставки','Чего не хватает в каталоге?','Идеи для акций'].map(t=>'<button class="aic-chip" onclick="aiSend(\''+t+'\')">'+t+'</button>').join('');
   const b=document.getElementById('ai-send-btn');if(b)b.disabled=aiBusy;
 }
 async function aiSend(q){
@@ -4902,6 +4913,86 @@ function invFindByBarcode(b){
   return e?e[0]:'';
 }
 
+// ---- номер товара по накладной (номер поставщика, это не штрихкод) ----
+const codeKey=c=>{const t=String(c||''),d=t.replace(/\D/g,'');return d.length>=3?d.replace(/^0+/,''):t.toUpperCase().replace(/[^A-ZА-Я0-9]/g,'');};
+const supKey=v=>String(v||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-яәіңғүұқөһ0-9]+/g,' ').split(' ').filter(w=>w&&!/^(тоо|ип|ао|чл|too|llp)$/.test(w)).join('');
+const prodCodes=p=>Object.values((p&&p.codes)||{}).filter(x=>x&&x.c);
+const prodHasCode=(p,q)=>/^\D?\d{3,}$/.test(q)&&prodCodes(p).some(x=>codeKey(x.c)===codeKey(q));
+function invFindByCode(supplier,code){
+  const k=codeKey(code),sk=supKey(supplier);if(!k)return '';
+  const all=Object.entries(window._products||{});
+  const same=sk&&all.find(([,p])=>prodCodes(p).some(x=>codeKey(x.c)===k&&supKey(x.s)===sk));
+  if(same)return same[0];
+  if(k.length<4)return '';
+  const noSup=all.filter(([,p])=>prodCodes(p).some(x=>codeKey(x.c)===k&&!supKey(x.s))); // перенесённые номера без поставщика
+  return noSup.length===1?noSup[0][0]:'';
+}
+const codesObj=list=>{if(!list.length)return null;const o={};list.forEach((v,i)=>{o['c'+i]={s:v.s||'',c:v.c};});return o;};
+// один номер у одного поставщика = один товар: записываем в этот и убираем из остальных
+async function invBindCode(pid,supplier,code){
+  const k=codeKey(code),sk=supKey(supplier),P=window._products||{};if(!k||!sk||!P[pid])return false;
+  const same=x=>codeKey(x.c)===k&&(supKey(x.s)===sk||!supKey(x.s));
+  for(const [id,p] of Object.entries(P)){
+    if(id===pid||!prodCodes(p).some(same))continue;
+    const o=codesObj(prodCodes(p).filter(x=>!same(x)));
+    await window._set(window._ref(window._db,'products/'+id+'/codes'),o);p.codes=o;
+  }
+  const list=prodCodes(P[pid]);
+  if(list.some(x=>codeKey(x.c)===k&&supKey(x.s)===sk))return false;
+  const o=codesObj(list.filter(x=>!same(x)).concat({s:supplier,c:code}));
+  await window._set(window._ref(window._db,'products/'+pid+'/codes'),o);if(P[pid])P[pid].codes=o;
+  return true;
+}
+// сменили поставщика — заново ищем по номерам
+function invRematch(){
+  const d=invData;
+  d.items.forEach(it=>{
+    if(!it.code||it.matchedBy==='manual'||it.noAuto||it.saved)return;
+    const f=invFindByCode(d.company,it.code);
+    if(f&&!it.matchId){it.matchId=f;it.matchedBy='code';}
+    else if(it.matchedBy==='code'){it.matchId=f;it.matchedBy=f?'code':'';}
+  });
+  invRenderRows();
+}
+function invCodeLine(g){
+  const d=invData,withCode=g.items.filter(x=>x.code);if(!withCode.length)return '';
+  return '<div class="ic-var">'+withCode.map(x=>'№ '+esc2(x.code)+(x.matchedBy==='code'?' · найден по номеру':x.matchId||x.saved?'':invFindByCode(d.company,x.code)?'':' · новый номер')).join('<br>')+'</div>';
+}
+
+// ---- перенос номеров, ошибочно записанных как штрихкоды ----
+function codesCleanup(){
+  const rows=[];
+  Object.entries(window._products||{}).forEach(([id,p])=>invBcOf(p).forEach(bc=>{
+    if(!invBarcodeOk(bc))rows.push({id,p,bc,on:!/^(\d{8}|\d{12,14})$/.test(bc)});
+  }));
+  if(!rows.length){showToast('Неверных штрихкодов не найдено ✓');return;}
+  let m=document.getElementById('codes-modal');
+  if(!m){m=document.createElement('div');m.id='codes-modal';m.className='modal-overlay';m.style.zIndex='260';document.body.appendChild(m);}
+  m.innerHTML='<div class="free-box"><b>Это не штрихкоды: '+rows.length+'</b><div style="font-size:13px;margin:6px 0">Отмеченные перенесу в «Номер по накладной». Сам номер не удаляется. Неотмеченные останутся как есть.</div><div style="max-height:50vh;overflow:auto">'+
+    rows.map((r,i)=>'<label class="free-item" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-i="'+i+'" '+(r.on?'checked':'')+'><div>'+esc2(r.p.name||'')+'<small>'+esc2(r.bc)+(r.p.supplier?' · '+esc2(r.p.supplier):'')+(r.on?'':' · похож на штрихкод с ошибкой')+'</small></div></label>').join('')+
+    '</div><div class="cat-add" style="margin:10px 0 0"><button type="button" id="codes-no">Отмена</button><button type="button" class="gold" id="codes-ok">Перенести отмеченные</button></div></div>';
+  m.classList.add('open');
+  document.getElementById('codes-no').onclick=()=>m.classList.remove('open');
+  document.getElementById('codes-ok').onclick=async e=>{
+    const pick=[...m.querySelectorAll('input:checked')].map(x=>rows[+x.dataset.i]);
+    if(!pick.length){showToast('Ничего не отмечено');return;}
+    e.target.disabled=true;
+    try{
+      for(const id of [...new Set(pick.map(r=>r.id))]){
+        const p=window._products[id];if(!p)continue;
+        const move=pick.filter(r=>r.id===id).map(r=>r.bc),keys=Object.keys(p.barcodes||{});
+        const fl={};keys.forEach(k=>{if(p.flavors&&p.flavors[k])fl[p.barcodes[k]]=p.flavors[k];});
+        const keep=invBcOf(p).filter(v=>!move.includes(v)),bo={},fo={};
+        keep.forEach((v,i)=>{bo['b'+i]=v;if(fl[v])fo['b'+i]=fl[v];});
+        const codes=prodCodes(p);move.forEach(c=>{if(!codes.some(x=>codeKey(x.c)===codeKey(c)))codes.push({s:p.supplier||'',c});});
+        const d=Object.assign({},p,{barcodes:keep.length?bo:null,barcode:keep[0]||null,flavors:Object.keys(fo).length?fo:null,codes:codesObj(codes),updatedAt:Date.now()});
+        await window._set(window._ref(window._db,'products/'+id),d);window._products[id]=d;
+      }
+      m.classList.remove('open');showToast('Перенесено номеров: '+pick.length+' ✓');
+    }catch(err){e.target.disabled=false;showToast('Ошибка: '+err.message);}
+  };
+}
+
 function invFileB64(f){
   return new Promise((res,rej)=>{
     const r=new FileReader();
@@ -4975,7 +5066,7 @@ function invCandidates(it,max){
   return out.slice(0,max||3);
 }
 async function invAnalyze(b64s){
-  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"только собственное название или марка БЕЗ слова вида товара (вид идёт в категорию), без веса, объёма, жирности, фасовки, цвета и вкуса. Пример: вместо Печенье Oreo с шоколадной начинкой 56г пиши Орео. Если своего названия нет — фирма-производитель","info":"вкус, начинка, цвет, жирность, тип упаковки одним-двумя словами в именительном падеже без «со вкусом» (пример: говядина), через запятую (вес и объём не писать; то, что уже в short_name, не повторять), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"вид товара (например Печенье, Вафли, Молоко) — название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. В накладных часто есть колонка со штрихкодами (ШК, EAN, штрих-код): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
+  const sys='Ты читаешь фото накладной поставщика для магазина в Казахстане (валюта — тенге ₸). Верни ТОЛЬКО JSON такого вида: {"company":"поставщик или null","date":"YYYY-MM-DD или null","doc_no":"номер или null","total":число или null,"items":[{"name":"название товара как в накладной","weight":"вес или объём (например 1 л, 500 г), если указан, иначе null","unit":"единица измерения (шт, кг, л, уп) или null","qty":число или null,"price":число (цена за единицу) или null,"sum":число или null,"barcode":"штрихкод только цифрами или null","item_code":"номер товара у поставщика из колонки Код, Номен. номер или Артикул, точно как напечатан, или null","match_id":"ID из каталога, если это тот же товар, иначе null","short_name":"только собственное название или марка БЕЗ слова вида товара (вид идёт в категорию), без веса, объёма, жирности, фасовки, цвета и вкуса. Пример: вместо Печенье Oreo с шоколадной начинкой 56г пиши Орео. Если своего названия нет — фирма-производитель","info":"вкус, начинка, цвет, жирность, тип упаковки одним-двумя словами в именительном падеже без «со вкусом» (пример: говядина), через запятую (вес и объём не писать; то, что уже в short_name, не повторять), или null","category_id":"ID самой подходящей категории из списка категорий магазина или null","new_category":"вид товара (например Печенье, Вафли, Молоко) — название новой категории (1-2 слова, во множественном числе, например Молочные продукты), только если подходящей категории в списке нет, иначе null"}]}. Правила: не выдумывай позиции и числа, нечитаемое ставь null; числа пиши без пробелов и без знака валюты. Различай две колонки по заголовку. «Код», «Номен. номер», «Артикул» — это номер поставщика: пиши его только в item_code, barcode тогда null. Колонка штрихкодов (ШтрихКод, ШК, EAN): читай каждую цифру внимательно, обычно 13 цифр (иногда 8 или 12); если цифры нечёткие, ставь null и не угадывай. Категорию определяй по названию и штрихкоду товара; если в списке есть подходящая, ставь её category_id, а new_category тогда null. match_id ставь, когда в каталоге уже есть этот же товар, даже если штрихкода нет: сравнивай вид товара, бренд, вес/объём, жирность, цвет и вкус (ID | название | вес | доп. инф. | закупка). Если вес, жирность или вкус отличаются, это другой товар. При сомнении match_id = null. Сегодня '+getTodayStr()+'.';
   const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','x-app-token':AI_TOKEN},body:JSON.stringify({max_tokens:4096,json:true,system:sys,messages:[{role:'user',content:b64s.map(b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:b}})).concat([{type:'text',text:(b64s.length>1?'Фото накладной: '+b64s.length+' шт. Это одна накладная (страницы или части). Объедини позиции со всех фото, не дублируй одинаковые строки.\n':'')+'Категории магазина (ID | название):\n'+invCategoryLines()+'\n\nКаталог магазина (ID | название | вес | доп. инф. | закупка):\n'+invCatalogLines()}])}]})});
   const j=await r.json();
   if(j.error)throw new Error(typeof j.error==='string'?j.error:(j.error.message||'ошибка ИИ'));
@@ -4988,9 +5079,12 @@ async function invAnalyze(b64s){
     const qty=invNum(it.qty);let price=invNum(it.price),sum=invNum(it.sum);
     if(sum==null&&qty!=null&&price!=null)sum=Math.round(qty*price*100)/100;
     if(price==null&&qty>0&&sum!=null)price=Math.round(sum/qty*100)/100;
-    const barcode=invDigits(it.barcode);
+    let barcode=invDigits(it.barcode),code=it.item_code?String(it.item_code).trim():'';
+    if(code.toLowerCase()==='null')code='';
+    if(barcode&&(!/^(\d{8}|\d{12,14})$/.test(barcode)||(code&&invDigits(code)===barcode&&!invBarcodeOk(barcode)))){code=code||String(it.barcode).trim();barcode='';}
     let matchId='',matchedBy='';
     if(barcode){matchId=invFindByBarcode(barcode);if(matchId)matchedBy='barcode';}
+    if(!matchId&&code){matchId=invFindByCode(o.company,code);if(matchId)matchedBy='code';}
     if(!matchId&&it.match_id&&prods[it.match_id]){matchId=it.match_id;matchedBy='name';}
     if(!matchId){const fz=invFuzzyFind({fullName:String(it.name||''),name:String(it.short_name||''),info:it.info||'',weight:it.weight||'',price});if(fz){matchId=fz;matchedBy='name';}}
     if(matchedBy==='name'&&barcode&&invBarcodeOk(barcode)&&prods[matchId]&&invBcOf(prods[matchId]).length){matchId='';matchedBy='';} // другой штрихкод = другой вкус
@@ -4998,7 +5092,7 @@ async function invAnalyze(b64s){
     if(it.category_id&&cats[it.category_id])catId=it.category_id;
     else if(it.new_category){const nm=String(it.new_category).trim(),ex=Object.entries(cats).find(([,c])=>(c.name||'').trim().toLowerCase()===nm.toLowerCase());if(ex)catId=ex[0];else newCat=nm;}
     const short=(it.short_name&&String(it.short_name).trim())||String(it.name).trim();
-    return{name:short,fullName:String(it.name).trim(),info:it.info?String(it.info).trim():'',catId,newCat,aiCat:!!(catId||newCat),weight:it.weight?String(it.weight):'',unit:it.unit?String(it.unit):'',qty,price,sum,barcode,matchId,matchedBy,
+    return{name:short,fullName:String(it.name).trim(),info:it.info?String(it.info).trim():'',catId,newCat,aiCat:!!(catId||newCat),weight:it.weight?String(it.weight):'',unit:it.unit?String(it.unit):'',qty,price,sum,barcode,code,matchId,matchedBy,
       addNew:true,updatePrice:false,saleManual:null,bindBarcode:true,bcEdited:false,nameEdited:false,lookup:null,lookupState:'',useLookup:true};
   });
   if(!items.length)throw new Error('позиции не найдены на фото');
@@ -5085,7 +5179,7 @@ function invIsDupe(){
 function invDupe(){const el=document.getElementById('inv-dupe');if(el)el.innerHTML=invIsDupe()?'<div class="inv-warn inv-bad">⚠️ Такая поставка уже записана (та же компания, дата и сумма). Не дублируете?</div>':'';}
 function invSetMarkup(v){const n=parseFloat(v);invData.useMarkup=v!==''&&!isNaN(n);invData.markup=isNaN(n)||n<0?0:n;if(invData.useMarkup)invSavePref(invData);invRenderRows();}
 function invSetRound(v){invData.round=parseInt(v)||10;invSavePref(invData);invRenderRows();}
-function invMatch(i,v){const it=invData.items[i];it.matchId=v;it.matchedBy=v?'manual':'';invRenderRows();}
+function invMatch(i,v){const it=invData.items[i];it.matchId=v;it.matchedBy=v?'manual':'';it.noAuto=!v;invRenderRows();}
 function invBarcodeEdit(i,v){
   const it=invData.items[i];it.barcode=invDigits(v);it.bcEdited=true;it.lookup=null;it.lookupState='';
   const f=invFindByBarcode(it.barcode);
@@ -5097,7 +5191,7 @@ function invRenderAll(){
   const finBr=d.finBranches.map(b=>'<option value="'+esc2(b.id)+'" '+(b.id===d.finBranch?'selected':'')+'>'+esc2(b.name)+'</option>').join('')+(d.finBranches.length?'':'<option value="__new" selected>Магазин (будет создана)</option>');
   document.getElementById('inv-body').innerHTML=
     '<div class="inv-h">📄 Накладная'+(d.docNo?' №'+esc2(d.docNo):'')+'</div><div class="inv-sub" id="inv-sum"></div><div id="inv-dupe"></div>'+
-    '<div class="inv-lbl">Поставщик</div><input class="inv-in" value="'+esc2(d.company)+'" placeholder="Название компании" oninput="invData.company=this.value;invDupe()">'+
+    '<div class="inv-lbl">Поставщик</div><input class="inv-in" value="'+esc2(d.company)+'" placeholder="Название компании" oninput="invData.company=this.value;invDupe()" onchange="invRematch()">'+
     '<div class="inv-two"><div><div class="inv-lbl">Дата</div><input class="inv-in" type="date" value="'+esc2(d.date)+'" oninput="invData.date=this.value;invDupe()"></div>'+
     '<div><div class="inv-lbl">Сумма, ₸</div><input class="inv-in" type="number" inputmode="decimal" value="'+(d.total||'')+'" oninput="invData.total=parseFloat(this.value)||0;invDupe()"></div></div>'+
     '<div class="inv-lbl">Наценка и округление цены</div><div class="inv-two"><div><input class="inv-in" type="number" inputmode="decimal" min="0" step="any" placeholder="% наценки" value="'+(d.useMarkup?d.markup:'')+'" oninput="invSetMarkup(this.value)"></div>'+
@@ -5258,8 +5352,8 @@ async function invCreateProduct(g,company,forced){
   const infos=[...new Set(g.items.map(x=>x.info||'').filter(Boolean))];
   const data={name,weight,info:infos.join(' · '),supplier:company,cost:lead.price!=null?lead.price:null,price:invSaleOf(lead,d)||0,catId:lead.catId||d.catId||'',emoji:'📦',imageUrl:img,qty:Math.round(g.qty*1000)/1000,updatedAt:Date.now()};
   if(bcs.length){const o={};bcs.forEach((v,k)=>{o['b'+k]=v;});data.barcodes=o;data.barcode=bcs[0];}
-  const nr=window._push(ref('products'));await window._set(nr,data);
-  g.items.forEach(x=>{x.newPid=nr.key;});
+  const nr=window._push(ref('products'));await window._set(nr,data);window._products[nr.key]=window._products[nr.key]||data;
+  for(const x of g.items){x.newPid=nr.key;if(x.code)await invBindCode(nr.key,company,x.code);}
   return {key:nr.key,hasBc:bcs.length?1:0,hasImg:img?1:0,count:1};
 }
 async function invSaveOne(i){
@@ -5290,6 +5384,7 @@ function invCard(g,gi){
   const name=g.n>1&&invSameName(g)?invGName(g):(g.n>1?g.n+' товара по одной цене':lead.name);
   const unit=lead.unit||'шт';
   let h='<div class="ic-card'+(isDone?' done':'')+'"><div class="ic-name">'+(gi+1)+'. '+esc2(name)+(g.n===1&&lead.weight?' · '+esc2(lead.weight):'')+(p?' <span class="ic-tag">✓ в каталоге</span>':'')+(lead.saved?' <span class="ic-tag">✓ сохранён</span>':'')+'</div>';
+  h+=invCodeLine(g);
   if(g.n>1)h+='<div class="ic-var">'+'Вкусов/видов: '+g.n+' — '+g.items.map(x=>esc2((invSameName(g)?invFlavor(x,invCommonInfo(g)):x.name)||'?')+' '+fmt(x.qty||0)).join(', ')+'</div>';
   h+='<div class="ic-row">'+
     '<div class="ic-cell"><small>пришло</small>'+(g.n===1?'<input type="number" inputmode="decimal" value="'+(lead.price!=null?lead.price:'')+'" onchange="invSetCost('+i0+',this.value)">':'<b>'+(lead.price!=null?fmt(lead.price):'?')+'</b>')+'</div>'+
@@ -5306,7 +5401,7 @@ function invCard(g,gi){
     if(p){
       h+='<button class="ic-mini" style="margin-bottom:6px" onclick="invMatch('+i0+',\'\')">✕ Это другой товар</button>';
       {const pc=invPrevCost(lead.matchId,p);if(pc>0&&lead.price>0&&Math.abs(lead.price-pc)/pc>=0.01){const pr=Math.round((lead.price-pc)/pc*1000)/10;h+='<div class="inv-up '+(pr>0?'up':'dn')+'">'+(pr>0?'⚠ Закупка выросла':'↓ Закупка подешевела')+': было '+fmt(pc)+' → стало '+fmt(lead.price)+' ₸ ('+(pr>0?'+':'')+pr+'%)'+(pr>0&&p.price?' · проверьте цену продажи '+fmt(p.price)+' ₸':'')+'</div>';}}
-      h+='<div class="inv-ok">✓ Есть в каталоге'+(lead.matchedBy==='barcode'?' (по штрихкоду)':lead.matchedBy==='name'?' (по названию)':'')+(p.price?' · сейчас '+fmt(p.price)+' ₸':'')+' · остаток '+fmt(p.qty||0)+'</div>';
+      h+='<div class="inv-ok">✓ Есть в каталоге'+(lead.matchedBy==='barcode'?' (по штрихкоду)':lead.matchedBy==='code'?' (по номеру)':lead.matchedBy==='name'?' (по названию)':'')+(p.price?' · сейчас '+fmt(p.price)+' ₸':'')+' · остаток '+fmt(p.qty||0)+'</div>';
       if(invBarcodeUsable(lead)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(lead.barcode)))
         h+='<label class="inv-chk"><input type="checkbox" '+(lead.bindBarcode?'checked':'')+' onchange="invData.items['+i0+'].bindBarcode=this.checked"> Привязать штрихкод к этому товару</label>';
       if(sale!=null&&!p.variants&&sale!==p.price)h+='<label class="inv-chk"><input type="checkbox" '+(lead.updatePrice?'checked':'')+' onchange="invData.items['+i0+'].updatePrice=this.checked"> Обновить цену в каталоге на '+fmt(sale)+' ₸</label>';
@@ -5377,7 +5472,7 @@ async function invSave(){
   }
   if(added)ok.push('Добавлено в каталог: '+added+(withBc?' (со штрихкодом: '+withBc+')':'')+(withImg?', с фото: '+withImg:''));
   // 2) товары, которые уже есть: цена, штрихкод, остаток
-  let upd=0,bound=0,restock=0;const addQ={};
+  let upd=0,bound=0,restock=0,nums=0;const addQ={};
   for(const it of d.items){
     if(!it.matchId)continue;
     const p=(window._products||{})[it.matchId];if(!p)continue;
@@ -5392,6 +5487,7 @@ async function invSave(){
         await window._set(ref('products/'+it.matchId+'/barcodes'),obj);
         await window._set(ref('products/'+it.matchId+'/barcode'),list[0]);bound++;
       }
+      if(it.code&&await invBindCode(it.matchId,company,it.code))nums++;
       if(it.updatePrice||it.bindBarcode)await window._set(ref('products/'+it.matchId+'/updatedAt'),Date.now());
       if(it.qty>0)addQ[it.matchId]=(addQ[it.matchId]||0)+it.qty;
     }catch(e){bad.push('товар «'+it.name+'»: '+e.message);}
@@ -5402,13 +5498,14 @@ async function invSave(){
   }
   if(upd)ok.push('Обновлено цен: '+upd);
   if(bound)ok.push('Штрихкодов привязано к товарам: '+bound);
+  if(nums)ok.push('Номеров поставщика запомнено: '+nums);
   if(restock)ok.push('Остаток пополнен у товаров: '+restock);
   // 3) сама накладная (хранится вместе со строками — видна в Финансы → Склад → Накладные)
   try{
     const nr=window._push(ref('deliveries'));
     await window._set(nr,{company,date:d.date,amount:d.total,note:'Накладная'+(d.docNo?' №'+d.docNo:'')+', '+d.items.length+' поз.',docNo:invNz(d.docNo),invoiceDate:invNz(d.invDate),invoice:true,
       markup:d.useMarkup?d.markup:null,
-      items:d.items.map(it=>({name:it.name,fullName:invNz(it.fullName),weight:invNz(it.weight),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invBarcodeUsable(it)?it.barcode:null,salePrice:invNz(invSaleOf(it,d)),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
+      items:d.items.map(it=>({name:it.name,fullName:invNz(it.fullName),weight:invNz(it.weight),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invBarcodeUsable(it)?it.barcode:null,code:it.code||null,salePrice:invNz(invSaleOf(it,d)),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
     ok.push('Накладная «'+company+'» на '+fmt(Math.round(d.total))+' ₸ сохранена ('+formatDate(d.date)+')');
   }catch(e){bad.push('накладная: '+e.message);}
   // 4) расход в Финансы
