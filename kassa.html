@@ -141,7 +141,7 @@ const HINT='Наведите пистолет на товар или введи�
 const K_C='ds_kassa_cats',K_CART='ds_kassa_cart',K_Q='ds_kassa_q',K_P='ds_kassa_products',K_D='ds_kassa_deliveries';
 const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let P=load(K_P,{}),D=load(K_D,{}),CATS=load(K_C,{}),lastId='',confirming=false;
+let P=load(K_P,null)||load('ds_cache_products',{}),D=load(K_D,null)||load('ds_cache_deliveries',{}),CATS=load(K_C,null)||load('ds_cache_categories',{}),lastId='',confirming=false;
 let cart=load(K_CART,[]),sel=0,typed='',amt='',picked=false,orig=1,q='',res=[],ri=0,done=null,doneT=0,online=false,lastScan=0,lastDigit=0;
 
 const $=id=>document.getElementById(id);
@@ -154,6 +154,16 @@ const today=()=>new Date(nowMs()+5*3600000).toISOString().slice(0,10);
 const lineSum=x=>Math.round((Number(x.price)||0)*(Number(x.qty)||0));
 const hasCode=(p,c)=>String(p.barcode||'')===c||(!!p.barcodes&&Object.values(p.barcodes).map(String).includes(c));
 const findCode=c=>Object.keys(P).find(id=>P[id]&&hasCode(P[id],c));
+// список товаров в памяти кассы нужен для работы без интернета: храним только нужное, при нехватке места освобождаем его
+let cacheFail=false;
+function saveProducts(){
+  const o={};
+  Object.entries(P).forEach(([id,p])=>{if(p)o[id]={name:p.name,price:p.price,qty:p.qty,barcode:p.barcode,barcodes:p.barcodes,catId:p.catId,weight:p.weight,info:p.info,imageUrl:p.imageUrl,cost:p.cost}});
+  const s=JSON.stringify(o),put=()=>{try{localStorage.setItem(K_P,s);return true}catch(e){return false}};
+  let ok=put();
+  if(!ok){[K_D,'ds_cache_deliveries','ds_cache_products'].forEach(x=>{try{localStorage.removeItem(x)}catch(e){}});ok=put()}
+  cacheFail=!ok;
+}
 // остаток с учётом ещё не отправленных чеков
 function stockOf(id){
   let n=Number((P[id]||{}).qty)||0;
@@ -233,13 +243,15 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v8';
+const BUILD='v9';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
-  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:''))+' · '+BUILD+' · '+today().slice(8)+'.'+today().slice(5,7);
+  const cached=Object.keys(P).length;
+  el.textContent='Касса · '+(online?(n?'отправка: '+n:'онлайн'):'нет сети'+(n?' · в очереди: '+n:'')+' · товаров в памяти: '+cached)+' · '+BUILD+' · '+today().slice(8)+'.'+today().slice(5,7);
   let er=$('err');if(!er){er=document.createElement('div');er.id='err';er.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9;background:#7a2a1a;color:#fff;font:700 18px sans-serif;padding:8px 16px;text-align:center';document.body.appendChild(er)}
-  er.style.display=lastErr?'block':'none';er.textContent=lastErr?'ОШИБКА ОТПРАВКИ: '+lastErr+' (чеков в очереди: '+n+')':'';
+  const warn=cacheFail?'Память кассы переполнена: без интернета товары не найдутся':(!online&&!cached?'Товары не загружены: подключите интернет один раз и подождите':'');
+  er.style.display=lastErr||warn?'block':'none';er.textContent=warn||(lastErr?'ОШИБКА ОТПРАВКИ: '+lastErr+' (чеков в очереди: '+n+')':'');
   el.className=online?'':'warn';
 }
 
@@ -451,7 +463,9 @@ async function branch(){
 }
 // всё по одному чеку записывается одним обновлением: либо целиком, либо никак
 const TO=(p,ms,what)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('нет ответа от базы ('+what+')')),ms))]);
+const inflight={};   // запись уже отдана базе, ждём подтверждения сервера
 async function send(rec){
+  if(inflight[rec.id]){await TO(inflight[rec.id],15000,'запись');delete inflight[rec.id];return}
   const u={};
   const minus=()=>rec.items.forEach(x=>{if(P[x.productId])u['products/'+x.productId+'/qty']=increment(-x.qty)});
   if(rec.kind==='sale'){
@@ -464,12 +478,15 @@ async function send(rec){
     rec.items.forEach((x,i)=>{u['fin/writeoffs/'+rec.id+'_'+i]={date:rec.date,ts:rec.ts,batch:rec.id,productId:x.productId,name:x.name,qty:x.qty,cost:x.cost,loss:Math.round(x.cost*x.qty),reason:'Для себя'}});
     minus();
   }
-  await TO(update(R(),u),15000,'запись');
+  const w=inflight[rec.id]=update(R(),u);
+  w.catch(()=>{delete inflight[rec.id]});
+  await TO(w,15000,'запись');
+  delete inflight[rec.id];
 }
 
 let gotProducts=false;
 window.KDB={send,live:o=>set(R('live'),o).catch(e=>{lastErr='live: '+String(e&&e.message||e).slice(0,50);netBadge()})};
-onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;save(K_P,P);render();flush()});
+onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;saveProducts();render();flush()});
 onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
 // статус «онлайн» не дёргается от коротких обрывов: «нет сети» показываем, только если связи нет 6+ секунд
