@@ -1977,7 +1977,7 @@ function prodForm(id){
 }
 function saveProd(id){
   const name=$('#p_name').value.trim();if(!name){toast('Введите название');return}
-  put('products/'+(id||uid()),{name,branch:$('#p_branch').value,qty:parseFloat($('#p_qty').value)||0,unit:$('#p_unit').value.trim()||'шт',cost:parseFloat($('#p_cost').value)||0,price:parseFloat($('#p_price').value)||0,min:parseFloat($('#p_min').value)||0});closeM();
+  put('products/'+(id||uid()),Object.assign({},(R.products||{})[id]||{},{name,branch:$('#p_branch').value,qty:parseFloat($('#p_qty').value)||0,unit:$('#p_unit').value.trim()||'шт',cost:parseFloat($('#p_cost').value)||0,price:parseFloat($('#p_price').value)||0,min:parseFloat($('#p_min').value)||0}));closeM();
 }
 
 /* ---------- отчёты ---------- */
@@ -3376,7 +3376,7 @@ function qaSave(sameAgain){
   if(qa.code&&bcValid(qa.code)!==false)qaCache(qa.code,{name,weight,info,brand:''});
   qa.count++;qaReset(sameAgain);
   qaShoot(); // камера сразу для следующего (только из нажатия кнопки)
-  if(file)uploadCloudinary(file).then(url=>{if(!window._products[id])return;window._products[id].imageUrl=url;return window._set(window._ref(window._db,'products/'+id+'/imageUrl'),url)}).catch(()=>showToast('Фото не загрузилось: '+name));
+  if(file)photoQueue(id,file);
   showToast('Сохранено: '+name+' ✓');
 }
 
@@ -3727,7 +3727,9 @@ async function saveProduct(){
   const btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Сохранение...';
   if(catId.indexOf('new:')===0){const c={catId:'',newCat:catId.slice(4)};try{await invEnsureCat(c);catId=c.catId;}catch(e){showToast('Ошибка категории: '+e.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
   let imageUrl=!photoRemoved&&editingId&&window._products[editingId]?window._products[editingId].imageUrl||null:null;
-  if(selFile){try{imageUrl=await uploadCloudinary(selFile);}catch(err){showToast('Ошибка фото: '+err.message);btn.disabled=false;btn.textContent='Сохранить';return;}}
+  let pendFile=null;
+  if(selFile){try{imageUrl=await uploadCloudinary(selFile);}catch(err){pendFile=selFile;showToast('Фото загружу позже, товар сохраняю');}}
+  if(editingId&&(selFile||photoRemoved||pendingLookupImageUrl))photoDrop(editingId); // старое фото из очереди больше не нужно
   else if(pendingLookupImageUrl){imageUrl=pendingLookupImageUrl;}
   if(multiMode){
     try{
@@ -3737,8 +3739,10 @@ async function saveProduct(){
         const b=multiRows[i],code=(b.value||'').trim(),fl=(b.flavor||'').trim(),q=num(b.qty);
         const keep=(i===0&&editingId&&window._products[editingId])||{};
         const d={name,weight,info:fl||sharedInfo,price:rowPrice(b),catId:catId||'',emoji:curEmoji,imageUrl:imageUrl||null,qty:q!=null?q:(keep.qty||0),supplier:keep.supplier||null,cost:keep.cost!=null?keep.cost:null,updatedAt:Date.now(),barcodes:code?{b0:code}:null,barcode:code||null,codes:i===0&&editingId?codesObj(currentCodes):null,flavors:null,variants:null};
-        if(i===0&&editingId)await window._set(window._ref(window._db,'products/'+editingId),d);
-        else await window._set(window._push(window._ref(window._db,'products')),d);
+        const nr=i===0&&editingId?window._ref(window._db,'products/'+editingId):window._push(window._ref(window._db,'products'));
+        const pid=i===0&&editingId?editingId:nr.key;
+        await window._set(nr,d);
+        if(pendFile){window._products[pid]=window._products[pid]||d;await photoQueue(pid,pendFile);}
         n++;
       }
       showToast(n>1?'Добавлено товаров: '+n+' ✓':'Товар добавлен ✓');
@@ -3774,8 +3778,10 @@ async function saveProduct(){
     data.variants=null;
   }
   try{
+    let pid=editingId;
     if(editingId){await window._set(window._ref(window._db,'products/'+editingId),data);showToast('Товар обновлён ✓');}
-    else{const nr=window._push(window._ref(window._db,'products'));await window._set(nr,data);showToast('Товар добавлен ✓');}
+    else{const nr=window._push(window._ref(window._db,'products'));pid=nr.key;await window._set(nr,data);showToast('Товар добавлен ✓');}
+    if(pendFile){window._products[pid]=window._products[pid]||data;await photoQueue(pid,pendFile);}
     document.getElementById('prod-modal').classList.remove('open');
   }catch(e){showToast('Ошибка: '+e.message);btn.disabled=false;btn.textContent='Сохранить';}
 }
@@ -3786,10 +3792,53 @@ async function deleteProduct(){
 }
 
 // ---- CLOUDINARY ----
+// ---- очередь фото: снимок лежит в телефоне, пока не загрузится и не запишется в товар ----
+let photoMem={},photoBusy=false,photoWarn=0;
+function photoStore(mode,fn){
+  return new Promise((res,rej)=>{
+    const o=indexedDB.open('ds_photos',1);
+    o.onupgradeneeded=()=>o.result.createObjectStore('q');
+    o.onerror=()=>rej(o.error);
+    o.onsuccess=()=>{const db=o.result,tx=db.transaction('q',mode),r=fn(tx.objectStore('q'));tx.oncomplete=()=>{db.close();res(r&&r.result)};tx.onerror=tx.onabort=()=>{db.close();rej(tx.error)};};
+  });
+}
+async function photoQueue(pid,file){
+  const rec={file,ts:Date.now()+Math.random()};
+  try{await photoStore('readwrite',s=>s.put(rec,pid));delete photoMem[pid];}catch(e){photoMem[pid]=rec;}
+  photoFlush();
+}
+async function photoDrop(pid){delete photoMem[pid];try{await photoStore('readwrite',s=>s.delete(pid));}catch(e){}}
+async function photoGet(pid){if(photoMem[pid])return photoMem[pid];try{return await photoStore('readonly',s=>s.get(pid));}catch(e){return null}}
+async function photoFlush(){
+  if(photoBusy||!navigator.onLine||!window._set)return;
+  photoBusy=true;let failed=0;
+  try{
+    let ids=[];try{ids=await photoStore('readonly',s=>s.getAllKeys())||[];}catch(e){}
+    for(const pid of new Set(ids.concat(Object.keys(photoMem)))){
+      const rec=await photoGet(pid);if(!rec)continue;
+      const prods=window._products||{};
+      if(!prods[pid]){if(Object.keys(prods).length&&Date.now()-rec.ts>30*86400000)await photoDrop(pid);continue;} // товар удалён
+      try{
+        const url=await uploadCloudinary(rec.file);
+        const cur=await photoGet(pid);if(!cur||cur.ts!==rec.ts||!window._products[pid])continue; // пока грузили, фото заменили или удалили
+        window._products[pid].imageUrl=url;
+        await window._set(window._ref(window._db,'products/'+pid+'/imageUrl'),url);
+        const last=await photoGet(pid);if(last&&last.ts===rec.ts)await photoDrop(pid);
+        if(typeof onDataUpdate==='function')onDataUpdate();
+      }catch(e){failed++;}
+    }
+  }finally{photoBusy=false;}
+  if(failed&&Date.now()-photoWarn>60000){photoWarn=Date.now();showToast('Фото ещё не загрузилось: '+failed+'. Оно сохранено, отправлю снова');}
+}
+setInterval(photoFlush,20000);
+setTimeout(photoFlush,5000);
+window.addEventListener('online',photoFlush);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)photoFlush();});
+
 function uploadCloudinary(file){
   return new Promise((resolve,reject)=>{
     const r=new FileReader();r.onload=ev=>{
-      const img=new Image();img.onload=()=>{
+      const img=new Image();img.onerror=()=>reject(new Error('не удалось открыть фото'));img.onload=()=>{
         const c=document.createElement('canvas');const MAX=900;let w=img.width,h=img.height;
         if(w>MAX){h=h*MAX/w;w=MAX;}if(h>MAX){w=w*MAX/h;h=MAX;}
         c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
@@ -3801,10 +3850,11 @@ function uploadCloudinary(file){
           xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);pf.style.width=p+'%';st.textContent='⏳ '+p+'%';}};
           xhr.onload=()=>{st.style.display='none';pb.style.display='none';if(xhr.status===200){resolve(JSON.parse(xhr.responseText).secure_url);}else{reject(new Error('Ошибка '+xhr.status));}};
           xhr.onerror=()=>reject(new Error('Нет сети'));
+          xhr.timeout=90000;xhr.ontimeout=()=>reject(new Error('Слабый интернет'));
           xhr.open('POST',`https://api.cloudinary.com/v1_1/${CL_CLOUD}/image/upload`);xhr.send(fd);
         },'image/jpeg',0.85);
       };img.src=ev.target.result;
-    };r.readAsDataURL(file);
+    };r.onerror=()=>reject(new Error('не удалось открыть фото'));r.readAsDataURL(file);
   });
 }
 
@@ -5256,9 +5306,9 @@ function invRowBc(i){const it=invData.items[i];(it.extraBcs=it.extraBcs||[]).pus
 function invRowExtra(i,j,v){invData.items[i].extraBcs[j]=invDigits(v);}
 function invRowDelBc(i,j){invData.items[i].extraBcs.splice(j,1);invRenderRows();}
 async function invVarPhoto(i,inp){
-  const f=inp.files&&inp.files[0];if(!f)return;const d=invData,it=d.items[i];showToast('⏳ Загружаю фото…');
-  try{it.photoUrl=await uploadCloudinary(f);showToast('Фото добавлено ✓');if(invData===d)invRenderRows();}
-  catch(e){showToast('Ошибка фото: '+e.message);}
+  const f=inp.files&&inp.files[0];if(!f)return;const d=invData,it=d.items[i];it.photoFile=f;it.photoUrl=URL.createObjectURL(f);it.sharedPhoto=null;invRenderRows();showToast('⏳ Загружаю фото…');
+  try{it.photoUrl=await uploadCloudinary(f);it.photoFile=null;showToast('Фото добавлено ✓');if(invData===d)invRenderRows();}
+  catch(e){showToast('Фото загружу после сохранения товара');}
 }
 function invVarRows(g){
   const same=invSameName(g),com=invCommonInfo(g);
@@ -5339,7 +5389,7 @@ async function invCreateProduct(g,company,forced){
   }
   let name=(forced||lead.name).trim()||'Товар';
   const ws=[...new Set(g.items.map(x=>x.weight||'').filter(Boolean))];
-  let weight=ws.length===1?ws[0]:'',img=lead.photoUrl||null;
+  let weight=ws.length===1?ws[0]:'',img=lead.photoUrl&&!lead.photoUrl.startsWith('blob:')?lead.photoUrl:null;
   if(!forced&&lead.useLookup&&lead.lookup){
     const L=lead.lookup;
     if(!lead.nameEdited&&!lead.fullName)name=(L.brand&&!String(L.name).toLowerCase().includes(String(L.brand).toLowerCase())?L.brand+' ':'')+L.name;
@@ -5354,6 +5404,7 @@ async function invCreateProduct(g,company,forced){
   if(bcs.length){const o={};bcs.forEach((v,k)=>{o['b'+k]=v;});data.barcodes=o;data.barcode=bcs[0];}
   const nr=window._push(ref('products'));await window._set(nr,data);window._products[nr.key]=window._products[nr.key]||data;
   for(const x of g.items){x.newPid=nr.key;if(x.code)await invBindCode(nr.key,company,x.code);}
+  const pf=g.items.map(x=>x.photoFile).find(Boolean);if(pf)await photoQueue(nr.key,pf);
   return {key:nr.key,hasBc:bcs.length?1:0,hasImg:img?1:0,count:1};
 }
 async function invSaveOne(i){
@@ -5374,8 +5425,10 @@ async function invSaveOne(i){
 }
 async function invPhoto(i,inp){
   const f=inp.files&&inp.files[0];if(!f)return;showToast('⏳ Загружаю фото…');
-  try{const url=await uploadCloudinary(f);const lead=invData.items[i];const old=lead.sharedPhoto;invEach(i,it=>{if(!it.photoUrl||it.photoUrl===old)it.photoUrl=url;it.sharedPhoto=url;});showToast('Фото добавлено ✓');invRenderRows();}
-  catch(e){showToast('Ошибка фото: '+e.message);}
+  const lead=invData.items[i],old=lead.sharedPhoto,tmp=URL.createObjectURL(f),mine=[];
+  invEach(i,it=>{if(!it.photoUrl||it.photoUrl===old){it.photoUrl=tmp;it.photoFile=f;mine.push(it);}it.sharedPhoto=tmp;});invRenderRows();
+  try{const url=await uploadCloudinary(f);mine.forEach(it=>{if(it.photoFile===f){it.photoUrl=url;it.photoFile=null;}});invEach(i,it=>{if(it.sharedPhoto===tmp)it.sharedPhoto=url;});showToast('Фото добавлено ✓');invRenderRows();}
+  catch(e){showToast('Фото загружу после сохранения товара');}
 }
 function invCard(g,gi){
   const d=invData,lead=g.items[0],i0=g.lead,K=invK(i0),isOpen=!!(d.open&&d.open[K]),isDone=!!(d.done&&d.done[K]);
