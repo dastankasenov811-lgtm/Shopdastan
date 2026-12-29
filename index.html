@@ -489,6 +489,8 @@ body{background:var(--t-bg);color:var(--t-txt)}
 .ic-card{background:var(--t-card);border:2px solid var(--t-line);border-radius:16px;padding:10px 10px 8px;margin:8px 0}
 .ic-card.done{opacity:.5}
 .ic-card.done .ic-name,.ic-card.done .ic-cell input,.ic-card.done .ic-cell b{text-decoration:line-through}
+.ic-f{display:block;flex:1;min-width:0}.ic-f small{display:block;font-size:11px;font-weight:800;color:var(--t-mut)}.ic-f .inv-in{width:100%;margin-bottom:6px}.ic-full{resize:vertical;font-weight:900;line-height:1.3}
+.ic-two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px}.ic-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .ic-name{font-weight:900;font-size:15px;line-height:1.25;margin-bottom:6px;color:var(--t-txt)}
 .ic-tag{font-size:11px;color:#7ad9a0;font-weight:800}
 .ic-var{font-size:12px;font-weight:800;color:#e6c25a;background:#3a3016;border-radius:8px;padding:3px 8px;margin-bottom:6px;display:inline-block}
@@ -946,6 +948,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;b
 .gold{color:var(--gold2)}
 .ii{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:var(--card2)}
 .ii-n{font-weight:700;margin-bottom:2px}
+.ii-full{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;line-height:1.3;font-family:inherit;background:var(--card2);color:inherit;border:1px solid var(--line);border-radius:10px;padding:8px}
 .tg{display:inline-block;font-size:11px;font-weight:700;border-radius:8px;padding:2px 8px}
 .tg.fast{background:#17321f;color:#7be0a5}.tg.run{background:#16283a;color:#8cc4ff}.tg.mid{background:#3a3016;color:#f5d77a}.tg.slow{background:#3a1f1c;color:#ff9a90}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal small{color:var(--mut);font-size:11px}.cd{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:9px 0;font-size:14px;position:relative}.cd.has::after{content:'';position:absolute;right:5px;top:4px;width:5px;height:5px;border-radius:50%;background:var(--gold)}.cd.td{border-color:var(--gold)}.cd.sel{background:var(--gold);color:var(--on);font-weight:800}.pie{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px}.pl{flex:1;min-width:150px;font-size:13px}.pl div{display:flex;align-items:center;gap:7px;padding:3px 0}.pl i{width:10px;height:10px;border-radius:3px;flex:none}.pl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl b{font-size:12px;white-space:nowrap}
@@ -1374,7 +1377,17 @@ function invOpen(id){
   const d=R.deliveries[id];if(!d)return;
   invE=JSON.parse(JSON.stringify(Object.assign({},d,{id})));
   invE.orig=JSON.parse(JSON.stringify(d.items||[]));
-  (invE.items||[]).forEach((it,i)=>{it._o=i});
+  (invE.items||[]).forEach((it,i)=>{
+    it._o=i;const p=(R.products||{})[it.productId];
+    if(!it.fullName)it.fullName=invLineName(it);
+    if(p){
+      it.name=p.name||it.name||'';it.weight=p.weight||'';it.info=p.info||'';it.catId=p.catId||'';
+      if(!it.barcode)it.barcode=p.barcode||Object.values(p.barcodes||{})[0]||'';
+      if(!it.code){const c=Object.values(p.codes||{}).find(x=>x&&x.s===d.company);it.code=c?c.c:''}
+      if(it.salePrice==null)it.salePrice=p.price!=null?p.price:null;
+    }
+    it._v={};invLinked.forEach(([k])=>{it._v[k]=it[k]});
+  });
   invShow();
 }
 // название строки как в накладной; у старых накладных его нет — берём марку и вкус из каталога
@@ -1384,52 +1397,92 @@ function invLineName(it){
   return [it.name||p.name,p.info,it.weight].filter(Boolean).join(' · ');
 }
 function invShow(){
-  const e=invE,num=v=>v==null?'':v;
-  modal(`<h3>📄 Накладная${e.docNo?' №'+esc(e.docNo):''}</h3>
-  <label>Поставщик</label><input value="${esc(e.company||'')}" oninput="invE.company=this.value">
-  <div class="row"><div><label>Дата</label><input type="date" value="${esc(e.date||'')}" oninput="invE.date=this.value"></div><div><label>Сумма, ₸</label><input id="ie_total" type="number" inputmode="decimal" value="${num(e.amount)}" oninput="invE.amount=parseFloat(this.value)||0"></div></div>
-  <label>Товары: цену и количество можно править</label>
-  ${(e.items||[]).map((it,i)=>`<div class="ii"><div class="ii-n">${esc(invLineName(it))}${it.code?' <span class="muted">№ '+esc(it.code)+'</span>':''}</div>
-   <div class="row"><div><label>пришло, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.price)}" onchange="invIt(${i},'price',this.value)"></div>
-   <div><label>с наценкой, ₸</label><input type="number" inputmode="decimal" step="any" value="${num(it.salePrice)}" onchange="invIt(${i},'salePrice',this.value)"></div>
-   <div><label>кол-во, ${esc(it.unit||'шт')}</label><input type="number" inputmode="decimal" step="any" value="${num(it.qty)}" onchange="invIt(${i},'qty',this.value)"></div></div>
-   <button class="btn red sm" onclick="invDelIt(${i})">✕ убрать позицию</button></div>`).join('')||'<div class="muted c">В этой накладной нет списка товаров</div>'}
+  const e=invE,v=x=>esc(x==null?'':String(x)),C=R.categories||{},nm=c=>(c.parentId&&C[c.parentId]?C[c.parentId].name+' › ':'')+c.name;
+  const cats=sel=>'<option value="">— без категории —</option>'+Object.entries(C).sort((a,b)=>nm(a[1]).localeCompare(nm(b[1]),'ru')).map(([id,c])=>'<option value="'+v(id)+'" '+(id===sel?'selected':'')+'>'+v(nm(c))+'</option>').join('')+(sel&&sel.indexOf('new:')===0?'<option value="'+v(sel)+'" selected>Новая: '+v(sel.slice(4))+'</option>':'')+'<option value="__new">➕ Новая категория…</option>';
+  const num='type="number" inputmode="decimal" step="any"';
+  const top=$('#modal').firstElementChild,sc=top?[top,top.firstElementChild].map(x=>x?x.scrollTop:0):null;
+  modal(`<h3>📄 Накладная${e.docNo?' №'+v(e.docNo):''}</h3>
+  <label>Номер накладной</label><input value="${v(e.docNo)}" oninput="invE.docNo=this.value">
+  <label>Поставщик</label><input value="${v(e.company)}" oninput="invE.company=this.value">
+  <div class="row"><div><label>Дата</label><input type="date" value="${v(e.date)}" oninput="invE.date=this.value"></div><div><label>Сумма, ₸</label><input id="ie_total" type="number" inputmode="decimal" value="${v(e.amount)}" oninput="invE.amount=parseFloat(this.value)||0"></div></div>
+  <label>Товары: можно изменить всё</label>
+  ${(e.items||[]).map((it,i)=>{const f=(label,k,extra)=>`<div><label>${label}</label><input ${extra||''} value="${v(it[k])}" onchange="invIt(${i},'${k}',this.value)"></div>`;
+   return`<div class="ii"><label>Название как на накладной</label><textarea class="ii-full" rows="2" onchange="invIt(${i},'fullName',this.value)">${v(it.fullName)}</textarea>
+   <div class="row">${f('Штрих-код','barcode','inputmode="numeric"')}</div>
+   <div class="row">${f('Код товара','code')}</div>
+   <div class="row"><div><label>Категория</label><select onchange="invIt(${i},'catId',this.value)">${cats(it.catId)}</select></div>${f('Название товара','name')}</div>
+   <div class="row">${f('Вес / объём','weight')}${f('Доп. инф.','info')}</div>
+   <div class="row">${f('Пришло по, ₸','price',num)}${f('Цена, ₸','salePrice',num)}${f('Кол-во','qty',num)}</div>
+   <div class="row">${f('Ед.','unit')}${f('Сумма строки, ₸','sum',num)}</div>
+   <button class="btn red sm" onclick="invDelIt(${i})">✕ убрать позицию</button></div>`}).join('')||'<div class="muted c">В этой накладной нет списка товаров</div>'}
   <button class="btn full" style="margin-top:10px" onclick="invSaveE()">Сохранить</button>
   <button class="btn red full" style="margin-top:8px" onclick="invDelE()">Удалить накладную</button>`);
+  const now=$('#modal').firstElementChild;if(sc&&now){now.scrollTop=sc[0];if(now.firstElementChild)now.firstElementChild.scrollTop=sc[1];}
 }
-function invIt(i,k,v){
-  const it=invE.items[i],n=parseFloat(String(v).replace(',','.'));it[k]=isNaN(n)?null:n;
+const invNumKeys=['price','salePrice','qty','sum'];
+function invIt(i,k,val){
+  const it=invE.items[i];
+  if(!invNumKeys.includes(k)){
+    if(k==='catId'&&val==='__new'){const n=(prompt('Название новой категории')||'').trim();val=n?'new:'+n:(it.catId||'');it[k]=val;invShow();return}
+    it[k]=String(val).trim();return;
+  }
+  const n=parseFloat(String(val).replace(',','.'));it[k]=isNaN(n)?null:n;
   if(k==='price'||k==='qty')it.sum=(it.price!=null&&it.qty!=null)?Math.round(it.price*it.qty*100)/100:it.sum;
-  if(invE.items.every(x=>x.sum!=null)){invE.amount=Math.round(invE.items.reduce((a,x)=>a+x.sum,0));const t=$('#ie_total');if(t)t.value=invE.amount}
+  else if(k==='sum'&&it.sum!=null&&it.qty>0)it.price=Math.round(it.sum/it.qty*100)/100;
+  if(k!=='salePrice'&&invE.items.every(x=>x.sum!=null)){invE.amount=Math.round(invE.items.reduce((a,x)=>a+x.sum,0));const t=$('#ie_total');if(t)t.value=invE.amount}
+  if(k!=='salePrice')invShow();
 }
-function invDelIt(i){invE.items.splice(i,1);invShow()}
+function invDelIt(i){if(!confirm('Убрать позицию из накладной?'))return;invE.items.splice(i,1);invShow()}
+// поля карточки, которые относятся к товару в каталоге: [поле накладной, что показать в вопросе]
+const invLinked=[['name','название'],['weight','вес'],['info','доп. инф.'],['catId','категория'],['barcode','штрих-код'],['code','код товара'],['price','закупка'],['salePrice','цена']];
 function invSaveE(){
   const e=invE,adj={};
-  const mk=pid=>adj[pid]=adj[pid]||{dq:0,price:null};
+  const mk=pid=>adj[pid]=adj[pid]||{dq:0,set:{}};
   (e.items||[]).forEach(it=>{
     if(!it.productId||it._o==null)return;const o=e.orig[it._o]||{},a=mk(it.productId);
     a.dq+=(it.qty||0)-(o.qty||0);
-    if(it.salePrice!=null&&it.salePrice!==o.salePrice)a.price=it.salePrice;
+    invLinked.forEach(([k])=>{const was=(it._v||{})[k];if(String(it[k]==null?'':it[k])!==String(was==null?'':was))a.set[k]={v:it[k],was}});
   });
   const kept=new Set((e.items||[]).map(it=>it._o));
   e.orig.forEach((o,i)=>{if(!kept.has(i)&&o.productId)mk(o.productId).dq-=(o.qty||0)});
+  const C=R.categories||{},show=(k,x)=>k==='catId'?(x&&x.indexOf('new:')===0?x.slice(4):(C[x]||{}).name||'без категории'):(x==null||x===''?'пусто':x);
   const lines=[];
   for(const[pid,a]of Object.entries(adj)){
     const p=R.products[pid];if(!p)continue;const parts=[];
     if(a.dq)parts.push('остаток '+(p.qty||0)+' → '+(Math.round(((p.qty||0)+a.dq)*1000)/1000));
-    if(a.price!=null&&a.price!==p.price&&!p.variants)parts.push('цена '+(p.price||0)+' → '+a.price+' ₸');
-    if(parts.length)lines.push(p.name+': '+parts.join(', '));
+    invLinked.forEach(([k,title])=>{const c=a.set[k];if(!c||(k==='salePrice'&&(c.v==null||p.variants))||(k==='name'&&!c.v)||(k==='price'&&c.v==null))return;parts.push(title+' '+show(k,c.was)+' → '+show(k,c.v))});
+    if(parts.length)lines.push((p.name||'товар')+': '+parts.join(', '));
   }
   let apply=false;
-  if(lines.length)apply=confirm('Обновить остаток и цену в каталоге?\n\n'+lines.join('\n')+'\n\nОК: обновить каталог. Отмена: изменить только накладную.');
+  if(lines.length)apply=confirm('Изменить и в каталоге?\n\n'+lines.join('\n')+'\n\nОК: изменить каталог. Отмена: изменить только накладную.');
   if(apply){
     for(const[pid,a]of Object.entries(adj)){
-      const p=R.products[pid];if(!p)continue;
-      if(a.dq)rput('products/'+pid+'/qty',Math.round(((p.qty||0)+a.dq)*1000)/1000);
-      if(a.price!=null&&a.price!==p.price&&!p.variants)rput('products/'+pid+'/price',a.price);
+      const p=R.products[pid];if(!p)continue;const s=a.set,put=(k,x)=>rput('products/'+pid+'/'+k,x);
+      if(a.dq)put('qty',Math.round(((p.qty||0)+a.dq)*1000)/1000);
+      if(s.salePrice&&s.salePrice.v!=null&&!p.variants)put('price',s.salePrice.v);
+      if(s.price&&s.price.v!=null)put('cost',s.price.v);
+      if(s.name&&s.name.v)put('name',s.name.v);
+      if(s.weight)put('weight',s.weight.v||'');
+      if(s.info)put('info',s.info.v||'');
+      if(s.catId){let c=s.catId.v||'';if(c.indexOf('new:')===0){const key=uid();rput('categories/'+key,{name:c.slice(4),emoji:'🗂️'});(e.items||[]).forEach(it=>{if(it.catId===c)it.catId=key});c=key}put('catId',c)}
+      if(s.barcode){
+        const list=[];if(p.barcode)list.push(String(p.barcode));Object.values(p.barcodes||{}).forEach(x=>{if(x&&!list.includes(String(x)))list.push(String(x))});
+        const old=String(s.barcode.was||''),nb=String(s.barcode.v||'').replace(/\D/g,''),k=list.indexOf(old);
+        const fl={};Object.keys(p.barcodes||{}).forEach(x=>{if(p.flavors&&p.flavors[x])fl[p.barcodes[x]]=p.flavors[x]});
+        if(nb&&fl[old])fl[nb]=fl[old];
+        if(k>=0){if(nb)list[k]=nb;else list.splice(k,1)}else if(nb&&!list.includes(nb))list.push(nb);
+        const o={},f={};list.forEach((x,n)=>{o['b'+n]=x;if(fl[x])f['b'+n]=fl[x]});
+        put('barcodes',list.length?o:null);put('barcode',list[0]||null);if(p.flavors)put('flavors',Object.keys(f).length?f:null);
+      }
+      if(s.code){
+        const key=c=>String(c||'').replace(/[^0-9A-Za-zА-Яа-я]/g,'').replace(/^\D?0+/,'').toUpperCase();
+        const list=Object.values(p.codes||{}).filter(x=>x&&x.c&&key(x.c)!==key(s.code.was)&&key(x.c)!==key(s.code.v));
+        if(s.code.v)list.push({s:e.company||'',c:s.code.v});
+        const o={};list.forEach((x,n)=>{o['c'+n]=x});put('codes',list.length?o:null);
+      }
     }
   }
-  const out=JSON.parse(JSON.stringify(e));delete out.id;delete out.orig;(out.items||[]).forEach(it=>{delete it._o});out.updatedAt=Date.now();
+  const out=JSON.parse(JSON.stringify(e));delete out.id;delete out.orig;(out.items||[]).forEach(it=>{delete it._o;delete it._v});out.updatedAt=Date.now();
   out.note='Накладная'+(out.docNo?' №'+out.docNo:'')+', '+(out.items||[]).length+' поз.';
   rput('deliveries/'+e.id,out);closeM();toast('Накладная сохранена');
 }
@@ -5064,6 +5117,14 @@ function invNormTxt(t){return String(t||'').toLowerCase().replace(/ё/g,'е').re
 function invTokens(t){return invNormTxt(t).split(' ').filter(w=>w&&w.length>1&&!/^(шт|уп|пакет|бутылка|пэт|пластик|тфа)$/.test(w));}
 function invFat(t){const m=String(t||'').replace(',','.').match(/(\d+(?:\.\d+)?)\s*%/);return m?parseFloat(m[1]):null;}
 function invVol(t){const m=String(t||'').toLowerCase().replace(',','.').match(/(\d+(?:\.\d+)?)\s*(мл|гр|кг|л|г|ml|kg|l|g)(?![а-яa-z])/);if(!m)return null;let v=parseFloat(m[1]);const u=m[2];if(u==='л'||u==='l'||u==='кг'||u==='kg')v*=1000;return v;}
+// разные вкусы одной марки — разные товары
+function invSameFlavor(it,p){
+  const stem=w=>w.length>4?w.slice(0,w.length-2):w;
+  const has=(text,w)=>invTokens(text).some(x=>x.startsWith(stem(w))||w.startsWith(stem(x)));
+  const full=[it.fullName,it.name,it.info].filter(Boolean).join(' '),pf=invTokens(p.info||'');
+  if(pf.length)return pf.every(w=>has(full,w));
+  return !invTokens(it.info||'').length||invTokens(it.info).every(w=>has(p.name||'',w));
+}
 function invFuzzyFind(it){
   const prods=window._products||{};
   const full=[it.fullName,it.name,it.info,it.weight].filter(Boolean).join(' ');
@@ -5072,7 +5133,7 @@ function invFuzzyFind(it){
   let best='',bs=0,second=0;
   for(const [id,p] of Object.entries(prods)){
     const pt=[p.name,p.info,p.weight].filter(Boolean).join(' ');
-    const B=new Set(invTokens(pt));if(!B.size)continue;
+    const B=new Set(invTokens(pt));if(!B.size||!invSameFlavor(it,p))continue;
     const fatB=invFat(pt),volB=invVol(p.weight)||invVol(pt);
     if(fatA!=null&&fatB!=null&&fatA!==fatB)continue;      // другая жирность = другой товар
     if(volA!=null&&volB!=null&&Math.abs(volA-volB)>1)continue; // другой объём/вес
@@ -5135,7 +5196,7 @@ async function invAnalyze(b64s){
     let matchId='',matchedBy='';
     if(barcode){matchId=invFindByBarcode(barcode);if(matchId)matchedBy='barcode';}
     if(!matchId&&code){matchId=invFindByCode(o.company,code);if(matchId)matchedBy='code';}
-    if(!matchId&&it.match_id&&prods[it.match_id]){matchId=it.match_id;matchedBy='name';}
+    if(!matchId&&it.match_id&&prods[it.match_id]&&invSameFlavor({fullName:String(it.name||''),info:it.info||''},prods[it.match_id])){matchId=it.match_id;matchedBy='name';}
     if(!matchId){const fz=invFuzzyFind({fullName:String(it.name||''),name:String(it.short_name||''),info:it.info||'',weight:it.weight||'',price});if(fz){matchId=fz;matchedBy='name';}}
     if(matchedBy==='name'&&barcode&&invBarcodeOk(barcode)&&prods[matchId]&&invBcOf(prods[matchId]).length){matchId='';matchedBy='';} // другой штрихкод = другой вкус
     const cats=window._categories||{};let catId='',newCat='';
@@ -5241,6 +5302,7 @@ function invRenderAll(){
   const finBr=d.finBranches.map(b=>'<option value="'+esc2(b.id)+'" '+(b.id===d.finBranch?'selected':'')+'>'+esc2(b.name)+'</option>').join('')+(d.finBranches.length?'':'<option value="__new" selected>Магазин (будет создана)</option>');
   document.getElementById('inv-body').innerHTML=
     '<div class="inv-h">📄 Накладная'+(d.docNo?' №'+esc2(d.docNo):'')+'</div><div class="inv-sub" id="inv-sum"></div><div id="inv-dupe"></div>'+
+    '<div class="inv-lbl">Номер накладной</div><input class="inv-in" value="'+esc2(d.docNo||'')+'" oninput="invData.docNo=this.value">'+
     '<div class="inv-lbl">Поставщик</div><input class="inv-in" value="'+esc2(d.company)+'" placeholder="Название компании" oninput="invData.company=this.value;invDupe()" onchange="invRematch()">'+
     '<div class="inv-two"><div><div class="inv-lbl">Дата</div><input class="inv-in" type="date" value="'+esc2(d.date)+'" oninput="invData.date=this.value;invDupe()"></div>'+
     '<div><div class="inv-lbl">Сумма, ₸</div><input class="inv-in" type="number" inputmode="decimal" value="'+(d.total||'')+'" oninput="invData.total=parseFloat(this.value)||0;invDupe()"></div></div>'+
@@ -5263,7 +5325,7 @@ function invPrefix(names){
 function invGroups(){
   const d=invData,gs=[],map={};
   d.items.forEach((it,i)=>{
-    const key=(!it.matchId&&it.price!=null&&!it.solo)?'p'+it.price+'|'+(it.catId||String(it.newCat||'').toLowerCase()):'i'+i; // разные виды товара не объединяем
+    const key='i'+i; // каждая позиция накладной — своя карточка
     if(map[key])map[key].idx.push(i);else{map[key]={key,idx:[i]};gs.push(map[key]);}
   });
   gs.forEach(g=>{g.lead=g.idx[0];g.items=g.idx.map(i=>invData.items[i]);g.n=g.idx.length;g.qty=g.items.reduce((s,x)=>s+(x.qty||0),0);});
@@ -5324,8 +5386,8 @@ function invVarRows(g){
     return h+'<div class="inv-bc">'+st+'</div></div>';
   }).join('');
 }
-function invToggle(i){const d=invData;d.open=d.open||{};d.open[invK(i)]=!d.open[invK(i)];invRenderRows();}
-function invDone(i){const d=invData;d.done=d.done||{};d.done[invK(i)]=!d.done[invK(i)];invRenderRows();}
+function invToggle(i){const it=invData.items[i];it.isOpen=!it.isOpen;invRenderRows();}
+function invDone(i){const it=invData.items[i];it.isDone=!it.isDone;invRenderRows();}
 function invEach(i,fn){const g=invGroups().find(x=>x.idx.includes(i));(g?g.items:[invData.items[i]]).forEach(fn);}
 function invSetCost(i,v){const n=invNum(v);invEach(i,it=>{it.price=n;it.sum=(n!=null&&it.qty!=null)?Math.round(it.qty*n*100)/100:it.sum;});invRenderRows();}
 function invSetQty(i,v){const n=invNum(v),it=invData.items[i];it.qty=n;if(n!=null&&it.price!=null)it.sum=Math.round(n*it.price*100)/100;invRenderRows();}
@@ -5344,7 +5406,7 @@ function invScanCam(i,j){invScanTarget={i,j,d:invData};openBarcodeScanner('inv',
 function invOnScanned(code){
   const t=invScanTarget;invScanTarget=null;
   if(!t||t.d!==invData)return;
-  if(t.j<0){invBarcodeEdit(t.i,code);}
+  if(t.j<0){invBcInput(t.i,code);}
   else{
     const ex=invFindByBarcode(code);
     if(ex){showToast('Такой штрихкод уже есть в каталоге');}
@@ -5355,7 +5417,7 @@ function invOnScanned(code){
 function invBcKey(e,i){
   if(e.key!=='Enter')return;e.preventDefault();
   const v=invDigits(e.target.value);if(!v)return;
-  invBarcodeEdit(i,v);
+  invBcInput(i,v);
   const it=invData.items[i];
   if(it.matchId){showToast('Этот штрихкод уже в каталоге');return;}
   const g=invGroups().find(x=>x.idx.includes(i));
@@ -5417,7 +5479,7 @@ async function invSaveOne(i){
   if(lead.saving)return;lead.saving=true;
   try{
     const r=await invCreateProduct(g,d.company.trim());
-    g.items.forEach(x=>{x.saved=true;});
+    g.items.forEach(x=>{x.saved=true;x.stocked=x.qty||0;x.matchId=x.newPid;x.matchedBy='manual';x.ed=null;x.bcEdited=false;x.codeEdited=false;x.photoFile=null;x.photoUrl='';});
     showToast(r.count>1?'✓ Сохранено товаров: '+r.count:'✓ Сохранено в каталог');
   }catch(e){showToast('Ошибка: '+e.message);}
   lead.saving=false;
@@ -5430,62 +5492,113 @@ async function invPhoto(i,inp){
   try{const url=await uploadCloudinary(f);mine.forEach(it=>{if(it.photoFile===f){it.photoUrl=url;it.photoFile=null;}});invEach(i,it=>{if(it.sharedPhoto===tmp)it.sharedPhoto=url;});showToast('Фото добавлено ✓');invRenderRows();}
   catch(e){showToast('Фото загружу после сохранения товара');}
 }
+// ---- карточка позиции: всё можно изменить ----
+const invProd=it=>it.matchId?(window._products||{})[it.matchId]||null:null;
+const invVal=(it,k)=>{if(it.ed&&it.ed[k]!==undefined)return it.ed[k];const p=invProd(it);return p?(p[k]||''):(it[k]||'');};
+function invShownBc(it){if(it.bcEdited||it.barcode)return it.barcode||'';const p=invProd(it);return p?(invBcOf(p)[0]||''):'';}
+function invShownCode(it){
+  if(it.codeEdited||it.code)return it.code||'';
+  const p=invProd(it),x=p&&prodCodes(p).find(c=>supKey(c.s)===supKey(invData.company));return x?x.c:'';
+}
+function invShownSale(it){const v=invSaleOf(it,invData);if(v!=null)return v;const p=invProd(it);return p&&p.price!=null?p.price:'';}
+function invField(i,k,v){
+  const it=invData.items[i];v=v.trim();
+  if(k==='fullName'||k==='unit')it[k]=v;
+  else if(k==='sum'){const n=invNum(v);it.sum=n;if(n!=null&&it.qty>0)it.price=Math.round(n/it.qty*100)/100;}
+  else{if(invProd(it)){it.ed=it.ed||{};it.ed[k]=v;}else{it[k]=v;if(k==='name')it.nameEdited=true;}}
+  invRenderRows();
+}
+function invCatPick(i,v){
+  const it=invData.items[i];
+  if(v==='__new'){const n=(prompt('Название новой категории')||'').trim();if(!n){invRenderRows();return;}v='new:'+n;}
+  if(invProd(it)){it.ed=it.ed||{};it.ed.catId=v;}
+  else if(v.indexOf('new:')===0){it.catId='';it.newCat=v.slice(4);}else{it.catId=v;it.newCat='';}
+  invRenderRows();
+}
+function invSaleEdit(i,v){const it=invData.items[i],n=invNum(v);it.saleManual=n;it.updatePrice=n!=null;invRenderRows();}
+function invBcInput(i,v){const it=invData.items[i];if(it.bcOld===undefined)it.bcOld=invShownBc(it);invBarcodeEdit(i,v);}
+function invCodeInput(i,v){
+  const it=invData.items[i];if(it.codeOld===undefined)it.codeOld=invShownCode(it);
+  it.code=v.trim();it.codeEdited=true;
+  if(!it.matchId&&!it.noAuto&&it.code){const f=invFindByCode(invData.company,it.code);if(f){it.matchId=f;it.matchedBy='code';}}
+  invRenderRows();
+}
+function invRemove(i){if(!confirm('Убрать позицию из накладной?'))return;invData.items.splice(i,1);invRenderRows();}
+function invCatOptions(sel,newCat){
+  const C=window._categories||{},nm=c=>(c.parentId&&C[c.parentId]?C[c.parentId].name+' › ':'')+c.name;
+  const cur=sel&&sel.indexOf('new:')===0?sel.slice(4):newCat;
+  return '<option value="">— без категории —</option>'+(cur?'<option value="new:'+esc2(cur)+'" selected>✨ Новая: '+esc2(cur)+'</option>':'')+
+    Object.entries(C).sort((a,b)=>nm(a[1]).localeCompare(nm(b[1]),'ru')).map(([id,c])=>'<option value="'+esc2(id)+'" '+(!cur&&id===sel?'selected':'')+'>'+esc2(nm(c))+'</option>').join('')+'<option value="__new">➕ Новая категория…</option>';
+}
 function invCard(g,gi){
-  const d=invData,lead=g.items[0],i0=g.lead,K=invK(i0),isOpen=!!(d.open&&d.open[K]),isDone=!!(d.done&&d.done[K]);
-  const p=lead.matchId&&g.n===1?(window._products||{})[lead.matchId]:null,sale=invSaleOf(lead,d);
-  invInitFlavors(g);
-  const name=g.n>1&&invSameName(g)?invGName(g):(g.n>1?g.n+' товара по одной цене':lead.name);
-  const unit=lead.unit||'шт';
-  let h='<div class="ic-card'+(isDone?' done':'')+'"><div class="ic-name">'+(gi+1)+'. '+esc2(name)+(g.n===1&&lead.weight?' · '+esc2(lead.weight):'')+(p?' <span class="ic-tag">✓ в каталоге</span>':'')+(lead.saved?' <span class="ic-tag">✓ сохранён</span>':'')+'</div>';
-  h+=invCodeLine(g);
-  if(g.n>1)h+='<div class="ic-var">'+'Вкусов/видов: '+g.n+' — '+g.items.map(x=>esc2((invSameName(g)?invFlavor(x,invCommonInfo(g)):x.name)||'?')+' '+fmt(x.qty||0)).join(', ')+'</div>';
-  h+='<div class="ic-row">'+
-    '<div class="ic-cell"><small>пришло</small>'+(g.n===1?'<input type="number" inputmode="decimal" value="'+(lead.price!=null?lead.price:'')+'" onchange="invSetCost('+i0+',this.value)">':'<b>'+(lead.price!=null?fmt(lead.price):'?')+'</b>')+'</div>'+
-    '<div class="ic-cell gold"><small>с наценкой</small><input type="number" inputmode="decimal" value="'+(sale!=null?sale:'')+'" placeholder="—" onchange="invSetSale('+i0+',this.value)"></div>'+
-    '<div class="ic-cell"><small>кол-во, '+esc2(unit)+'</small>'+(g.n===1?'<input type="number" inputmode="decimal" value="'+(lead.qty!=null?lead.qty:'')+'" onchange="invSetQty('+i0+',this.value)">':'<b>'+fmt(g.qty)+'</b>')+'</div></div>';
-  h+='<div class="ic-btns"><button class="ic-b" onclick="invToggle('+i0+')">'+(isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(isDone?' on':'')+'" onclick="invDone('+i0+')">✓</button></div>';
-  if(isOpen){
+  const d=invData,i=g.lead,it=d.items[i],p=invProd(it),v=x=>esc2(x==null?'':String(x));
+  const inp=(label,val,fn,extra)=>'<label class="ic-f"><small>'+label+'</small><input class="inv-in" '+(extra||'')+' value="'+v(val)+'" onchange="'+fn+'"></label>';
+  const num='type="number" inputmode="decimal" step="any"';
+  const bc=invShownBc(it),catSel=p?invVal(it,'catId'):(it.catId||(it.newCat?'':d.catId)||'');
+  let h='<div class="ic-card'+(it.isDone?' done':'')+'">'+
+    '<label class="ic-f"><small>'+(gi+1)+'. Название как на накладной'+(p?' · <span class="ic-tag">✓ в каталоге'+(it.matchedBy==='code'?' (по номеру)':it.matchedBy==='barcode'?' (по штрихкоду)':'')+'</span>':' · новый товар')+'</small><textarea class="inv-in ic-full" rows="2" onchange="invField('+i+',\'fullName\',this.value)">'+v(it.fullName||it.name)+'</textarea></label>'+
+    '<div class="ic-bcrow">'+inp('Штрих-код',bc,'invBcInput('+i+',this.value)','inputmode="numeric" onkeydown="invBcKey(event,'+i+')"')+'<button class="ic-cam" title="Камера" onclick="invScanCam('+i+',-1)">📷</button></div>'+
+    (bc&&!invBarcodeOk(bc)?'<div class="inv-bc"><span class="inv-bc-bad">⚠️ проверьте цифры штрихкода</span></div>':'')+
+    inp('Код товара',invShownCode(it),'invCodeInput('+i+',this.value)')+
+    '<div class="ic-two"><label class="ic-f"><small>Категория</small><select class="inv-in" onchange="invCatPick('+i+',this.value)">'+invCatOptions(catSel,p?'':it.newCat)+'</select></label>'+inp('Название товара',invVal(it,'name'),"invField("+i+",'name',this.value)")+'</div>'+
+    '<div class="ic-two">'+inp('Вес / объём',invVal(it,'weight'),"invField("+i+",'weight',this.value)")+inp('Доп. инф. (вкус, цвет…)',invVal(it,'info'),"invField("+i+",'info',this.value)")+'</div>'+
+    '<div class="ic-three">'+inp('Пришло по, ₸',it.price,'invSetCost('+i+',this.value)',num)+inp('Цена, ₸',invShownSale(it),'invSaleEdit('+i+',this.value)',num+' style="border-color:#e8c547;color:#f5c542"')+inp('Кол-во',it.qty,'invSetQty('+i+',this.value)',num)+'</div>'+
+    '<div class="ic-two">'+inp('Ед. (шт, кг…)',it.unit||'шт',"invField("+i+",'unit',this.value)")+inp('Сумма строки, ₸',it.sum,"invField("+i+",'sum',this.value)",num)+'</div>'+
+    '<div class="ic-btns"><button class="ic-b" onclick="invToggle('+i+')">'+(it.isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(it.isDone?' on':'')+'" onclick="invDone('+i+')">✓</button></div>';
+  if(it.isOpen){
     h+='<div class="ic-panel">';
-    if(!p&&!g.items.every(x=>x.saved)){
-      const cats=Object.entries(window._categories||{}).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'','ru')),cv=lead.catId||d.catId||'';
-      h+='<div class="inv-lbl">Категория'+(lead.aiCat?' <span class="ic-tag">✨ ИИ</span>':'')+'</div><select class="inv-in" onchange="invSetCat('+i0+',this.value)"><option value="">— без категории —</option>'+(lead.newCat?'<option value="new:'+esc2(lead.newCat)+'" selected>✨ Новая: '+esc2(lead.newCat)+'</option>':'')+cats.map(([id,c])=>'<option value="'+esc2(id)+'" '+(id===cv&&!lead.newCat?'selected':'')+'>'+(c.parentId&&window._categories[c.parentId]?esc2(window._categories[c.parentId].name)+' › ':'')+esc2(c.name)+'</option>').join('')+'</select>';
-      if(g.n===1)h+='<div class="inv-lbl">Доп. инф. (цвет, вкус, жирность…)</div><input class="inv-in" value="'+esc2(lead.info||'')+'" placeholder="Например: клубника, 3,2%" onchange="invSetInfo('+i0+',this.value)">';
-    }
+    h+='<label class="ic-photo">'+(it.photoUrl?'<img src="'+v(it.photoUrl)+'" alt="">':p&&p.imageUrl?'<img src="'+v(p.imageUrl)+'" alt="">':'')+'📷 '+(it.photoUrl||(p&&p.imageUrl)?'Изменить фото':'Добавить фото')+'<input type="file" accept="image/*" hidden onchange="invPhoto('+i+',this)"></label>';
     if(p){
-      h+='<button class="ic-mini" style="margin-bottom:6px" onclick="invMatch('+i0+',\'\')">✕ Это другой товар</button>';
-      {const pc=invPrevCost(lead.matchId,p);if(pc>0&&lead.price>0&&Math.abs(lead.price-pc)/pc>=0.01){const pr=Math.round((lead.price-pc)/pc*1000)/10;h+='<div class="inv-up '+(pr>0?'up':'dn')+'">'+(pr>0?'⚠ Закупка выросла':'↓ Закупка подешевела')+': было '+fmt(pc)+' → стало '+fmt(lead.price)+' ₸ ('+(pr>0?'+':'')+pr+'%)'+(pr>0&&p.price?' · проверьте цену продажи '+fmt(p.price)+' ₸':'')+'</div>';}}
-      h+='<div class="inv-ok">✓ Есть в каталоге'+(lead.matchedBy==='barcode'?' (по штрихкоду)':lead.matchedBy==='code'?' (по номеру)':lead.matchedBy==='name'?' (по названию)':'')+(p.price?' · сейчас '+fmt(p.price)+' ₸':'')+' · остаток '+fmt(p.qty||0)+'</div>';
-      if(invBarcodeUsable(lead)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(lead.barcode)))
-        h+='<label class="inv-chk"><input type="checkbox" '+(lead.bindBarcode?'checked':'')+' onchange="invData.items['+i0+'].bindBarcode=this.checked"> Привязать штрихкод к этому товару</label>';
-      if(sale!=null&&!p.variants&&sale!==p.price)h+='<label class="inv-chk"><input type="checkbox" '+(lead.updatePrice?'checked':'')+' onchange="invData.items['+i0+'].updatePrice=this.checked"> Обновить цену в каталоге на '+fmt(sale)+' ₸</label>';
-    }else if(g.items.every(x=>x.saved)){
-      h+='<div class="inv-ok">✓ Сохранён в каталоге, остаток '+fmt(Math.round(g.qty*1000)/1000)+'. При подтверждении накладной повторно не добавится.</div>';
+      h+='<button class="ic-mini" style="margin:8px 0" onclick="invMatch('+i+',\'\')">✕ Это другой товар</button>';
+      const pc=invPrevCost(it.matchId,p);if(pc>0&&it.price>0&&Math.abs(it.price-pc)/pc>=0.01)h+='<div class="inv-up '+(it.price>pc?'up':'dn')+'">'+(it.price>pc?'⚠ Закупка выросла':'↓ Закупка подешевела')+': было '+fmt(pc)+' → стало '+fmt(it.price)+' ₸</div>';
+      h+='<div class="inv-ok">Сейчас в каталоге: '+fmt(p.price||0)+' ₸ · остаток '+fmt(p.qty||0)+'</div>';
     }else{
-      if(g.n>1){h+='<div class="inv-lbl">Вкусы — у каждого свой штрихкод и остаток</div>'+invVarRows(g);}
-      else{
-      h+='<div class="inv-lbl">Штрихкод</div>';
-      g.items.forEach((x,k)=>{
-        const idx=g.idx[k];
-        const st=!x.barcode?'<span class="inv-bc-no">на накладной не найден</span>':invBarcodeOk(x.barcode)?'<span class="inv-bc-ok">✓ корректный</span>':'<span class="inv-bc-bad">⚠️ проверьте цифры</span>';
-        h+=(g.n>1?'<div class="ic-vn">'+esc2(invVarName(x,g))+' · '+fmt(x.qty||0)+' шт <button class="ic-mini" onclick="invSplit('+idx+')">↔ отдельно</button></div>':'')+
-          '<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Штрихкод" value="'+esc2(x.barcode)+'" onchange="invBarcodeEdit('+idx+',this.value)" onkeydown="invBcKey(event,'+idx+')"><button class="ic-cam" title="Камера" onclick="invScanCam('+idx+',-1)">📷</button>'+(k===0?'<button class="ic-plus" title="Ещё штрихкод" onclick="invAddBc('+i0+')">+</button>':'')+'</div><div class="inv-bc">'+st+'</div>';
-      });
-      (lead.extraBcs||[]).forEach((v,j)=>{h+='<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Доп. штрихкод" value="'+esc2(v)+'" onchange="invExtraBc('+i0+','+j+',this.value)"><button class="ic-cam" title="Камера" onclick="invScanCam('+i0+','+j+')">📷</button><button class="ic-del" title="Удалить" onclick="invDelBc('+i0+','+j+')">✕</button></div>';});
-      }
-      if(g.n===1)h+='<div id="inv-lk-'+i0+'">'+invLookupHtml(i0)+'</div>';
-      h+='<label class="inv-chk"><input type="checkbox" '+(lead.addNew?'checked':'')+' onchange="invAddNew('+i0+',this.checked)"> Добавить в каталог</label>';
-      if(lead.addNew)h+='<button class="ic-save1" onclick="invSaveOne('+i0+')">💾 Сохранить товар сразу</button>';
-      if(g.n===1||invSameName(g))h+='<div class="inv-lbl">Название</div><input class="inv-in" value="'+esc2(name)+'" onchange="invSetName('+i0+',this.value)">';
-      if(g.n===1||invSameName(g))h+='<label class="ic-photo">'+(lead.photoUrl?'<img src="'+esc2(lead.sharedPhoto||lead.photoUrl)+'" alt="">':'')+'📷 '+(g.n>1?'Общее фото (если у вкуса нет своего)':lead.photoUrl?'Изменить фото':'Добавить фото')+'<input type="file" accept="image/*" hidden onchange="invPhoto('+i0+',this)"></label>';
+      h+='<div class="ic-vn">Доп. штрихкоды <button class="ic-mini" onclick="invAddBc('+i+')">+ добавить</button></div>';
+      (it.extraBcs||[]).forEach((x,j)=>{h+='<div class="ic-bcrow"><input class="inv-in" inputmode="numeric" placeholder="Доп. штрихкод" value="'+v(x)+'" onchange="invExtraBc('+i+','+j+',this.value)"><button class="ic-cam" onclick="invScanCam('+i+','+j+')">📷</button><button class="ic-del" onclick="invDelBc('+i+','+j+')">✕</button></div>';});
+      h+='<div id="inv-lk-'+i+'">'+invLookupHtml(i)+'</div>';
+      h+='<label class="inv-chk"><input type="checkbox" '+(it.addNew?'checked':'')+' onchange="invAddNew('+i+',this.checked)"> Добавить в каталог</label>';
+      if(it.addNew)h+='<button class="ic-save1" onclick="invSaveOne('+i+')">💾 Сохранить товар сразу</button>';
     }
-    h+='</div>';
+    h+='<button class="ic-mini" style="margin-top:8px;color:#ff9a90" onclick="invRemove('+i+')">✕ убрать позицию</button></div>';
   }
   return h+'</div>';
+}
+// изменения пользователя для уже существующего товара
+async function invApplyEdits(it,company){
+  const id=it.matchId,p=(window._products||{})[id];if(!p)return;
+  const ref=k=>window._ref(window._db,'products/'+id+'/'+k),put=async(k,v)=>{await window._set(ref(k),v);p[k]=v;};
+  let changed=false;
+  if(it.ed){
+    let c=it.ed.catId;
+    if(c&&c.indexOf('new:')===0){const t={catId:'',newCat:c.slice(4)};await invEnsureCat(t);c=t.catId;it.ed.catId=c;}
+    for(const k of ['name','weight','info','catId']){
+      const nv=k==='catId'?c:it.ed[k];
+      if(it.ed[k]===undefined||nv===(p[k]||'')||(k==='name'&&!nv))continue;
+      await put(k,nv);changed=true;
+    }
+  }
+  if(it.bcEdited){
+    const old=it.bcOld?String(it.bcOld):'',list=invBcOf(p),nb=it.barcode||'';
+    const k=list.findIndex(x=>old&&invNormBc(x)===invNormBc(old));
+    if(k>=0&&nb!==list[k]){
+      const fl={};Object.keys(p.barcodes||{}).forEach(x=>{if(p.flavors&&p.flavors[x])fl[p.barcodes[x]]=p.flavors[x];});
+      if(nb&&fl[list[k]])fl[nb]=fl[list[k]];
+      if(nb)list[k]=nb;else list.splice(k,1);
+      const o={},f={};list.forEach((x,n)=>{o['b'+n]=x;if(fl[x])f['b'+n]=fl[x];});
+      await put('barcodes',list.length?o:null);await put('barcode',list[0]||null);if(p.flavors)await put('flavors',Object.keys(f).length?f:null);changed=true;
+    }
+  }
+  if(it.codeEdited&&it.codeOld&&codeKey(it.codeOld)!==codeKey(it.code)){
+    await put('codes',codesObj(prodCodes(p).filter(x=>!(codeKey(x.c)===codeKey(it.codeOld)&&(!x.s||supKey(x.s)===supKey(company))))));changed=true;
+  }
+  if(it.photoUrl&&!it.photoUrl.startsWith('blob:')){await put('imageUrl',it.photoUrl);changed=true;}
+  else if(it.photoFile)await photoQueue(id,it.photoFile);
+  if(changed)await put('updatedAt',Date.now());
 }
 function invRenderRows(){
   const d=invData,gs=invGroups();d.done=d.done||{};d.open=d.open||{};
   const found=d.items.filter(i=>i.matchId).length,fresh=d.items.length-found,withBc=d.items.filter(i=>i.barcode).length;
-  const isum=d.items.reduce((s,i)=>s+(i.sum||0),0),doneN=gs.filter(g=>d.done[invK(g.lead)]).length;
+  const isum=d.items.reduce((s,i)=>s+(i.sum||0),0),doneN=d.items.filter(x=>x.isDone).length;
   document.getElementById('inv-sum').innerHTML='✅ В каталоге: <b>'+found+'</b> · ➕ Новых: <b>'+fresh+'</b> · 🔖 Со штрихкодом: <b>'+withBc+'</b><br>Карточек: <b>'+gs.length+'</b> (из '+d.items.length+' поз.) · отмечено ✓: <b>'+doneN+'</b>'+
     (d.total&&Math.abs(isum-d.total)>Math.max(1,d.total*0.01)?'<div class="inv-warn">Сумма позиций ('+fmt(Math.round(isum))+' ₸) не равна итогу накладной ('+fmt(Math.round(d.total))+' ₸). Проверьте числа.</div>':'');
   document.getElementById('inv-rows').innerHTML=gs.map((g,gi)=>invCard(g,gi)).join('');
@@ -5534,15 +5647,16 @@ async function invSave(){
       await window._set(ref('products/'+it.matchId+'/supplier'),company);
       if(it.info&&!p.info)await window._set(ref('products/'+it.matchId+'/info'),it.info);
       if(it.updatePrice){const sale=invSaleOf(it,d);if(sale!=null&&!p.variants){await window._set(ref('products/'+it.matchId+'/price'),sale);upd++;}}
-      if(it.bindBarcode&&invBarcodeUsable(it)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(it.barcode))){
+      if(it.bindBarcode&&!it.bcOld&&invBarcodeUsable(it)&&!invBcOf(p).some(x=>invNormBc(x)===invNormBc(it.barcode))){
         const list=invBcOf(p);list.push(it.barcode);
         const obj={};list.forEach((v,k)=>{obj['b'+k]=v;});
         await window._set(ref('products/'+it.matchId+'/barcodes'),obj);
         await window._set(ref('products/'+it.matchId+'/barcode'),list[0]);bound++;
       }
+      await invApplyEdits(it,company);
       if(it.code&&await invBindCode(it.matchId,company,it.code))nums++;
       if(it.updatePrice||it.bindBarcode)await window._set(ref('products/'+it.matchId+'/updatedAt'),Date.now());
-      if(it.qty>0)addQ[it.matchId]=(addQ[it.matchId]||0)+it.qty;
+      const dq=(it.qty||0)-(it.stocked||0);if(dq)addQ[it.matchId]=(addQ[it.matchId]||0)+dq;
     }catch(e){bad.push('товар «'+it.name+'»: '+e.message);}
   }
   for(const pid of Object.keys(addQ)){
@@ -5558,7 +5672,7 @@ async function invSave(){
     const nr=window._push(ref('deliveries'));
     await window._set(nr,{company,date:d.date,amount:d.total,note:'Накладная'+(d.docNo?' №'+d.docNo:'')+', '+d.items.length+' поз.',docNo:invNz(d.docNo),invoiceDate:invNz(d.invDate),invoice:true,
       markup:d.useMarkup?d.markup:null,
-      items:d.items.map(it=>({name:it.name,fullName:invNz(it.fullName),weight:invNz(it.weight),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invBarcodeUsable(it)?it.barcode:null,code:it.code||null,salePrice:invNz(invSaleOf(it,d)),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
+      items:d.items.map(it=>({name:invVal(it,'name')||it.name,info:invNz(invVal(it,'info')),catId:invNz(invProd(it)?invVal(it,'catId'):it.catId),fullName:invNz(it.fullName),weight:invNz(invVal(it,'weight')),unit:invNz(it.unit),qty:invNz(it.qty),price:invNz(it.price),sum:invNz(it.sum),barcode:invShownBc(it)||null,code:invShownCode(it)||null,salePrice:invNz(invNum(invShownSale(it))),productId:it.matchId||it.newPid||null})),updatedAt:Date.now()});
     ok.push('Накладная «'+company+'» на '+fmt(Math.round(d.total))+' ₸ сохранена ('+formatDate(d.date)+')');
   }catch(e){bad.push('накладная: '+e.message);}
   // 4) расход в Финансы
