@@ -12,17 +12,18 @@
 <title>Dastan Shop — Касса</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{height:100vh;height:100dvh;overflow:hidden;background:#17130f;color:#f3ead9;font-family:Inter,Roboto,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,22vw);grid-template-rows:100%;gap:20px;padding:20px;user-select:none}
+body{height:100vh;height:100dvh;overflow:hidden;background:#17130f;color:#f3ead9;font-family:Inter,Roboto,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(250px,22vw) minmax(0,1fr);grid-template-rows:100%;gap:20px;padding:20px;user-select:none}
+.right{order:-1}
 .left,.right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden}
 .scan{height:76px;flex:none;border:2px solid #d9a94a;border-radius:18px;background:#221c16;display:flex;align-items:center;padding:0 24px;gap:16px;font-size:22px;color:#b3a58c;white-space:nowrap;overflow:hidden}
 .scan svg{stroke:#d9a94a;flex:none}
 #qt{overflow:hidden;text-overflow:ellipsis}
 .scan.typing #qt{color:#f3ead9}
 .panel{flex:1;min-height:0;background:#221c16;border:1px solid #3a3025;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;position:relative}
-.row,.head{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 104px 124px;align-items:center;padding:0 22px;column-gap:12px}
+.row,.head{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 124px;align-items:center;padding:0 22px;column-gap:12px}
 .head{height:48px;flex:none;font-size:15px;color:#b3a58c;border-bottom:1px solid #3a3025}
 .head div:nth-child(2),.head div:nth-child(3){text-align:center}
-.head div:nth-child(4),.head div:nth-child(5){text-align:right}
+.head div:nth-child(4){text-align:right}
 #rows{overflow-y:auto;flex:1}
 .row{min-height:84px;border-bottom:1px solid #3a3025;font-size:21px}
 .row.sel{background:#2a231b;box-shadow:inset 4px 0 0 #d9a94a}
@@ -87,19 +88,19 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .btns button{height:70px}
 }
 @media(min-width:901px) and (max-width:1150px){
-  body{grid-template-columns:minmax(0,1fr) 220px;gap:12px;padding:12px}
-  .row,.head{grid-template-columns:minmax(0,1fr) 62px 66px 84px 100px;column-gap:8px;padding:0 14px}
+  body{grid-template-columns:220px minmax(0,1fr);gap:12px;padding:12px}
+  .row,.head{grid-template-columns:minmax(0,1fr) 62px 66px 100px;column-gap:8px;padding:0 14px}
   .row{font-size:18px}.q b{min-width:42px;height:38px;font-size:21px}
   .n1{font-size:22px}.n2{font-size:15px}
   .brand{font-size:19px}
 }
 @media(max-width:900px){
   body{height:auto;min-height:100vh;overflow:auto;grid-template-columns:1fr;grid-template-rows:auto;gap:12px;padding:12px}
-  .left{height:62vh}
+  .left{height:62vh}.right{order:0}
   .scan{font-size:16px;height:60px;padding:0 14px}
   .head{display:none}
   .row{grid-template-columns:minmax(0,1fr) auto;padding:10px 14px;row-gap:6px}
-  .row .n{grid-column:1}.row .st{text-align:left}.row .p{display:none}.row .q{justify-content:flex-start;grid-column:1}.row .s{grid-column:2;grid-row:3}
+  .row .n{grid-column:1}.row .st{text-align:left}.row .p{grid-column:2;grid-row:3}.row .q{justify-content:flex-start;grid-column:1}
   .brand{height:auto}.ph{display:none!important}
 }
 #inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
@@ -116,7 +117,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 <div class="left">
   <div class="scan" id="scan"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/></svg><span id="qt"></span></div>
   <div class="panel">
-    <div class="head"><div>Товар</div><div>Остаток</div><div>Кол-во</div><div>Цена</div><div>Сумма</div></div>
+    <div class="head"><div>Товар</div><div>Остаток</div><div>Кол-во</div><div>Цена</div></div>
     <div id="rows"></div>
     <div class="center" id="center"></div>
     <div id="res"></div>
@@ -193,7 +194,7 @@ function render(){
   if(sel>=cart.length)sel=Math.max(0,cart.length-1);
   $('scan').classList.toggle('typing',!!q||!!amt);
   $('qt').textContent=q||(amt?'Без штрихкода: '+money(Number(amt)):HINT);
-  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q"><b>'+x.qty+'</b></div><div class="p">'+money(x.price)+'</div><div class="s">'+money(lineSum(x))+'</div></div>'}).join('');
+  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q"><b>'+x.qty+'</b></div><div class="p">'+money(x.price)+'</div></div>'}).join('');
   const cur=$('rows').children[sel];if(cur)cur.scrollIntoView({block:'nearest'});
 
   const c=$('center');let h='';
@@ -243,7 +244,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v9';
+const BUILD='v10';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
