@@ -490,6 +490,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
 .ic-card.done{opacity:.5}
 .ic-card.done .ic-name,.ic-card.done .ic-cell input,.ic-card.done .ic-cell b{text-decoration:line-through}
 .ic-f{display:block;flex:1;min-width:0}.ic-f small{display:block;font-size:11px;font-weight:800;color:var(--t-mut)}.ic-f .inv-in{width:100%;margin-bottom:6px}.ic-full{resize:vertical;font-weight:900;line-height:1.3}
+.ic-sumrow{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--t-mut)}.ic-sumrow div{flex:1}.ic-sumrow b{color:var(--t-txt);font-size:17px}
 .ic-two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px}.ic-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .ic-name{font-weight:900;font-size:15px;line-height:1.25;margin-bottom:6px;color:var(--t-txt)}
 .ic-tag{font-size:11px;color:#7ad9a0;font-weight:800}
@@ -948,6 +949,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;b
 .gold{color:var(--gold2)}
 .ii{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:var(--card2)}
 .ii-n{font-weight:700;margin-bottom:2px}
+.ii-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0}.ii-sum .btn{min-width:80px;font-size:18px}
 .ii-full{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;line-height:1.3;font-family:inherit;background:var(--card2);color:inherit;border:1px solid var(--line);border-radius:10px;padding:8px}
 .tg{display:inline-block;font-size:11px;font-weight:700;border-radius:8px;padding:2px 8px}
 .tg.fast{background:#17321f;color:#7be0a5}.tg.run{background:#16283a;color:#8cc4ff}.tg.mid{background:#3a3016;color:#f5d77a}.tg.slow{background:#3a1f1c;color:#ff9a90}
@@ -1408,13 +1410,14 @@ function invShow(){
   <label>Товары: можно изменить всё</label>
   ${(e.items||[]).map((it,i)=>{const f=(label,k,extra)=>`<div><label>${label}</label><input ${extra||''} value="${v(it[k])}" onchange="invIt(${i},'${k}',this.value)"></div>`;
    return`<div class="ii"><label>Название как на накладной</label><textarea class="ii-full" rows="2" onchange="invIt(${i},'fullName',this.value)">${v(it.fullName)}</textarea>
-   <div class="row">${f('Штрих-код','barcode','inputmode="numeric"')}</div>
+   <div class="row">${f('Цена закупа, ₸','price',num)}${f('С наценкой, ₸','salePrice',num)}${f('Кол-во','qty',num)}</div>
+   <div class="ii-sum"><div>Сумма: <b>${it.sum!=null?money(it.sum):'—'}</b></div><button class="btn sm ghost" title="Вся карточка" onclick="invOpenRow(${i})">${it._open?'↑':'↓'}</button></div>
+   ${it._open?`<div class="row">${f('Штрих-код','barcode','inputmode="numeric"')}</div>
    <div class="row">${f('Код товара','code')}</div>
    <div class="row"><div><label>Категория</label><select onchange="invIt(${i},'catId',this.value)">${cats(it.catId)}</select></div>${f('Название товара','name')}</div>
    <div class="row">${f('Вес / объём','weight')}${f('Доп. инф.','info')}</div>
-   <div class="row">${f('Пришло по, ₸','price',num)}${f('Цена, ₸','salePrice',num)}${f('Кол-во','qty',num)}</div>
    <div class="row">${f('Ед.','unit')}${f('Сумма строки, ₸','sum',num)}</div>
-   <button class="btn red sm" onclick="invDelIt(${i})">✕ убрать позицию</button></div>`}).join('')||'<div class="muted c">В этой накладной нет списка товаров</div>'}
+   <button class="btn red sm" onclick="invDelIt(${i})">✕ убрать позицию</button>`:''}</div>`}).join('')||'<div class="muted c">В этой накладной нет списка товаров</div>'}
   <button class="btn full" style="margin-top:10px" onclick="invSaveE()">Сохранить</button>
   <button class="btn red full" style="margin-top:8px" onclick="invDelE()">Удалить накладную</button>`);
   const now=$('#modal').firstElementChild;if(sc&&now){now.scrollTop=sc[0];if(now.firstElementChild)now.firstElementChild.scrollTop=sc[1];}
@@ -1432,6 +1435,7 @@ function invIt(i,k,val){
   if(k!=='salePrice'&&invE.items.every(x=>x.sum!=null)){invE.amount=Math.round(invE.items.reduce((a,x)=>a+x.sum,0));const t=$('#ie_total');if(t)t.value=invE.amount}
   if(k!=='salePrice')invShow();
 }
+function invOpenRow(i){const it=invE.items[i];it._open=!it._open;invShow()}
 function invDelIt(i){if(!confirm('Убрать позицию из накладной?'))return;invE.items.splice(i,1);invShow()}
 // поля карточки, которые относятся к товару в каталоге: [поле накладной, что показать в вопросе]
 const invLinked=[['name','название'],['weight','вес'],['info','доп. инф.'],['catId','категория'],['barcode','штрих-код'],['code','код товара'],['price','закупка'],['salePrice','цена']];
@@ -1482,7 +1486,7 @@ function invSaveE(){
       }
     }
   }
-  const out=JSON.parse(JSON.stringify(e));delete out.id;delete out.orig;(out.items||[]).forEach(it=>{delete it._o;delete it._v});out.updatedAt=Date.now();
+  const out=JSON.parse(JSON.stringify(e));delete out.id;delete out.orig;(out.items||[]).forEach(it=>{delete it._o;delete it._v;delete it._open});out.updatedAt=Date.now();
   out.note='Накладная'+(out.docNo?' №'+out.docNo:'')+', '+(out.items||[]).length+' поз.';
   rput('deliveries/'+e.id,out);closeM();toast('Накладная сохранена');
 }
@@ -5537,16 +5541,16 @@ function invCard(g,gi){
   const bc=invShownBc(it),catSel=p?invVal(it,'catId'):(it.catId||(it.newCat?'':d.catId)||'');
   let h='<div class="ic-card'+(it.isDone?' done':'')+'">'+
     '<label class="ic-f"><small>'+(gi+1)+'. Название как на накладной'+(p?' · <span class="ic-tag">✓ в каталоге'+(it.matchedBy==='code'?' (по номеру)':it.matchedBy==='barcode'?' (по штрихкоду)':'')+'</span>':' · новый товар')+'</small><textarea class="inv-in ic-full" rows="2" onchange="invField('+i+',\'fullName\',this.value)">'+v(it.fullName||it.name)+'</textarea></label>'+
-    '<div class="ic-bcrow">'+inp('Штрих-код',bc,'invBcInput('+i+',this.value)','inputmode="numeric" onkeydown="invBcKey(event,'+i+')"')+'<button class="ic-cam" title="Камера" onclick="invScanCam('+i+',-1)">📷</button></div>'+
+    '<div class="ic-three">'+inp('Цена закупа, ₸',it.price,'invSetCost('+i+',this.value)',num)+inp('С наценкой, ₸',invShownSale(it),'invSaleEdit('+i+',this.value)',num+' style="border-color:#e8c547;color:#f5c542"')+inp('Кол-во',it.qty,'invSetQty('+i+',this.value)',num)+'</div>'+
+    '<div class="ic-sumrow"><div>Сумма: <b>'+(it.sum!=null?fmt(Math.round(it.sum))+' ₸':'—')+'</b></div><button class="ic-b" title="Вся карточка" onclick="invToggle('+i+')">'+(it.isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(it.isDone?' on':'')+'" onclick="invDone('+i+')">✓</button></div>';
+  if(it.isOpen){
+    h+='<div class="ic-panel">';
+    h+='<div class="ic-bcrow">'+inp('Штрих-код',bc,'invBcInput('+i+',this.value)','inputmode="numeric" onkeydown="invBcKey(event,'+i+')"')+'<button class="ic-cam" title="Камера" onclick="invScanCam('+i+',-1)">📷</button></div>'+
     (bc&&!invBarcodeOk(bc)?'<div class="inv-bc"><span class="inv-bc-bad">⚠️ проверьте цифры штрихкода</span></div>':'')+
     inp('Код товара',invShownCode(it),'invCodeInput('+i+',this.value)')+
     '<div class="ic-two"><label class="ic-f"><small>Категория</small><select class="inv-in" onchange="invCatPick('+i+',this.value)">'+invCatOptions(catSel,p?'':it.newCat)+'</select></label>'+inp('Название товара',invVal(it,'name'),"invField("+i+",'name',this.value)")+'</div>'+
     '<div class="ic-two">'+inp('Вес / объём',invVal(it,'weight'),"invField("+i+",'weight',this.value)")+inp('Доп. инф. (вкус, цвет…)',invVal(it,'info'),"invField("+i+",'info',this.value)")+'</div>'+
-    '<div class="ic-three">'+inp('Пришло по, ₸',it.price,'invSetCost('+i+',this.value)',num)+inp('Цена, ₸',invShownSale(it),'invSaleEdit('+i+',this.value)',num+' style="border-color:#e8c547;color:#f5c542"')+inp('Кол-во',it.qty,'invSetQty('+i+',this.value)',num)+'</div>'+
-    '<div class="ic-two">'+inp('Ед. (шт, кг…)',it.unit||'шт',"invField("+i+",'unit',this.value)")+inp('Сумма строки, ₸',it.sum,"invField("+i+",'sum',this.value)",num)+'</div>'+
-    '<div class="ic-btns"><button class="ic-b" onclick="invToggle('+i+')">'+(it.isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(it.isDone?' on':'')+'" onclick="invDone('+i+')">✓</button></div>';
-  if(it.isOpen){
-    h+='<div class="ic-panel">';
+    '<div class="ic-two">'+inp('Ед. (шт, кг…)',it.unit||'шт',"invField("+i+",'unit',this.value)")+inp('Сумма строки, ₸',it.sum,"invField("+i+",'sum',this.value)",num)+'</div>';
     h+='<label class="ic-photo">'+(it.photoUrl?'<img src="'+v(it.photoUrl)+'" alt="">':p&&p.imageUrl?'<img src="'+v(p.imageUrl)+'" alt="">':'')+'📷 '+(it.photoUrl||(p&&p.imageUrl)?'Изменить фото':'Добавить фото')+'<input type="file" accept="image/*" hidden onchange="invPhoto('+i+',this)"></label>';
     if(p){
       h+='<button class="ic-mini" style="margin:8px 0" onclick="invMatch('+i+',\'\')">✕ Это другой товар</button>';
