@@ -51,7 +51,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #res div{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid #3a3025;font-size:21px;cursor:pointer}
 #res div.sel{background:#2a231b;box-shadow:inset 4px 0 0 #d9a94a}
 #res b{white-space:nowrap}
-.brand{height:76px;flex:none;display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:space-between;gap:4px 12px;font-size:24px;font-weight:700}
+.brand{min-height:76px;flex:none;display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:space-between;gap:4px 12px;font-size:24px;font-weight:700}
 .brand span{font-size:15px;font-weight:500;color:#b3a58c}
 .brand span.warn{color:#e08a6a}
 .total{background:#221c16;border:1px solid #3a3025;border-radius:18px;padding:22px 16px;text-align:center;flex:none}
@@ -82,7 +82,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 /* телевизор с ТВ-боксом: низкий экран */
 @media(min-width:901px) and (max-height:620px){
   body{gap:14px;padding:14px}
-  .scan,.brand{height:58px;font-size:19px}
+  .scan{height:58px;font-size:19px}.brand{min-height:58px;font-size:19px;gap:4px 8px}
+  .brand .ttl{display:none}
   .head{height:38px}.row{min-height:58px;font-size:19px}
   .total{padding:12px 10px}
   .btns button{height:70px}
@@ -94,14 +95,48 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .n1{font-size:22px}.n2{font-size:15px}
   .brand{font-size:19px}
 }
-@media(max-width:900px){
-  body{height:auto;min-height:100vh;overflow:auto;grid-template-columns:1fr;grid-template-rows:auto;gap:12px;padding:12px}
-  .left{height:62vh}.right{order:0}
-  .scan{font-size:16px;height:60px;padding:0 14px}
+#back{font-size:15px;font-weight:600;color:#d9a94a;text-decoration:none;border:1px solid #3a3025;border-radius:10px;padding:7px 12px}
+#mode{display:none;font-size:15px;font-weight:700;color:#17130f;background:#d9a94a;border-radius:10px;padding:8px 12px}
+.touch #mode{display:inline-block}
+#rbar{display:none;flex:none;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid #d9a94a;border-radius:12px;padding:8px 12px;font-size:14px;color:#d9a94a}
+#rbar button{border:1px solid #3a3025;border-radius:8px;padding:6px 10px;color:#f3ead9}
+#rbar button.on{border-color:#d9a94a;color:#d9a94a}
+.remote #rbar{display:flex}
+#find{display:none;flex:none;width:100%;height:50px;border:2px solid #d9a94a;border-radius:14px;background:#221c16;color:#f3ead9;font:600 17px Inter,Roboto,sans-serif;padding:0 14px;outline:0;user-select:text}
+.touch #find{display:block}
+.touch .btns kbd{display:none}
+.touch .scan{display:none}.touch .scan.typing{display:flex}
+.touch .row,.touch .head{grid-template-columns:minmax(0,1fr) 70px 196px 110px}
+.ctl{width:42px;height:42px;flex:none;border:1px solid #3a3025;border-radius:12px;font-size:24px;line-height:1;background:#2a231b}
+.ctl.x{color:#e08a6a;font-size:20px;margin-left:8px}
+/* телефон и планшет «стоя»: своя раскладка */
+@media(max-width:900px),(max-height:500px) and (pointer:coarse){
+  body{display:flex;flex-direction:column;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+  .left,.right{display:contents}
+  .brand{order:1;min-height:0;font-size:17px;gap:6px 8px;justify-content:flex-start}
+  .brand .ttl{display:none}
+  .brand span{order:3;width:100%;font-size:12px}
+  #mode{margin-left:auto}
+  #rbar{order:2}
+  .total,.total.big{order:3;flex:none;display:flex;flex-direction:row;align-items:baseline;gap:10px;padding:8px 14px;border-radius:14px;text-align:left}
+  .total small{font-size:14px;min-height:0;width:auto}
+  #total{font-size:28px;margin:0}
+  #cnt{margin-left:auto}
+  .ph{display:none!important}
+  .scan{order:4;height:46px;font-size:15px;padding:0 12px;border-radius:14px}
+  #find{order:4}
+  .panel{order:5;border-radius:14px}
   .head{display:none}
-  .row{grid-template-columns:minmax(0,1fr) auto;padding:10px 14px;row-gap:6px}
-  .row .n{grid-column:1}.row .st{text-align:left}.row .p{grid-column:2;grid-row:3}.row .q{justify-content:flex-start;grid-column:1}
-  .brand{height:auto}.ph{display:none!important}
+  .row,.touch .row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n n" "q p" "s s";padding:10px 12px;row-gap:6px;min-height:0;font-size:17px}
+  .row .n{grid-area:n}.row .q{grid-area:q;justify-content:flex-start}.row .p{grid-area:p;align-self:center;font-weight:700}.row .st{grid-area:s;text-align:left;font-size:13px}
+  .row .st:before{content:"остаток: "}
+  .n1{font-size:18px;white-space:normal}.n2{font-size:13px;min-height:0;white-space:normal}
+  #res div{font-size:16px;padding:12px}
+  .center .big{font-size:52px}.center .ttl{font-size:28px}.center .lbl{font-size:18px}.center i{width:80px;height:80px;font-size:42px}
+  .btns{order:6;gap:8px}.btns button{height:56px;border-radius:14px}
+  .btns .go{font-size:19px}.btns .no{font-size:16px}
+  .btns kbd{display:none}
+  #hist{padding:16px}
 }
 #inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
 #inst.show{display:flex}
@@ -124,7 +159,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   </div>
 </div>
 <div class="right">
-  <div class="brand">Dastan Shop<span id="net">Касса</span></div>
+  <div class="brand"><a id="back" href="index.html">← Магазин</a><b class="ttl">Dastan Shop</b><button id="mode" type="button">📱 Управлять ТВ</button><span id="net">Касса</span></div>
+  <div id="rbar"></div>
+  <input id="find" type="search" autocomplete="off" enterkeyhint="done" placeholder="Поиск или сумма">
   <div class="ph" id="ph"><img id="phi" alt=""></div>
   <div class="total big" id="tot"><small>Итого</small><div id="total">0 ₸</div><small id="cnt"></small></div>
   <div class="btns">
@@ -146,6 +183,11 @@ let P=load(K_P,null)||load('ds_cache_products',{}),D=load(K_D,null)||load('ds_ca
 let cart=load(K_CART,[]),sel=0,typed='',amt='',picked=false,orig=1,q='',res=[],ri=0,done=null,doneT=0,online=false,lastScan=0,lastDigit=0;
 
 const $=id=>document.getElementById(id);
+// пульт: телефон управляет чеком кассы, к которой подключён пистолет (ТВ-бокс)
+const touch=navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
+const MY=load('ds_kassa_id',null)||Math.random().toString(36).slice(2,10);save('ds_kassa_id',MY);
+let remote=touch&&!!load('ds_kassa_remote',false),HOSTS={},pick='',lastAct=0,lastHost='';
+if(touch)document.body.classList.add('touch');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(n).toLocaleString('ru-RU')+' ₸';
 // время берём не с часов компьютера (они могут сбиться), а с сервера; часовой пояс Алматы UTC+5
@@ -190,21 +232,23 @@ function nameParts(x){
 }
 function nameHtml(x){const t=nameParts(x);return '<div class="n"><div class="n1">'+(t.c?'<span class="c1">'+esc(t.c)+'</span> ':'')+'<span class="'+(t.c?'c2':'c1')+'">'+esc(t.n)+'</span></div><div class="n2">'+esc(t.sub)+'</div></div>'}
 function render(){
-  save(K_CART,cart);
+  cart.forEach(x=>{if(!x.k)x.k=newId()});
+  if(!remote)save(K_CART,cart);
   if(sel>=cart.length)sel=Math.max(0,cart.length-1);
-  $('scan').classList.toggle('typing',!!q||!!amt);
+  $('scan').classList.toggle('typing',(!!q&&document.activeElement!==$('find'))||!!amt);
   $('qt').textContent=q||(amt?'Без штрихкода: '+money(Number(amt)):HINT);
-  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q"><b>'+x.qty+'</b></div><div class="p">'+money(x.price)+'</div></div>'}).join('');
+  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q">'+(touch?'<button class="ctl" data-a="-">−</button><b>'+x.qty+'</b><button class="ctl" data-a="+">+</button><button class="ctl x" data-a="x">✕</button>':'<b>'+x.qty+'</b>')+'</div><div class="p">'+money(x.price)+'</div></div>'}).join('');
   const cur=$('rows').children[sel];if(cur)cur.scrollIntoView({block:'nearest'});
 
   const c=$('center');let h='';
   if(done)h=(done.err?'<i class="err">!</i>':'<i>✓</i>')+'<div class="ttl">'+esc(done.title)+'</div><div class="lbl">'+esc(done.sub)+'</div>';
   else if(amt&&!cart.length)h='<div class="lbl">Без штрихкода</div><div class="big">'+money(Number(amt))+'</div>';
-  else if(!cart.length)h='<div class="lbl">Чек пуст</div>';
+  else if(!cart.length)h='<div class="lbl">'+(remote&&!host()?'Касса на ТВ не открыта':'Чек пуст')+'</div>';
   c.innerHTML=h;c.classList.toggle('show',!!h);
 
   const r=$('res');
-  r.innerHTML=q?(res.length?res.map((id,i)=>'<div class="'+(i===ri?'sel':'')+'" data-id="'+esc(id)+'">'+nameHtml({id:id,name:P[id].name})+'<b>'+money(P[id].price||0)+' · '+stockOf(id)+' шт</b></div>').join(''):'<div><span>Ничего не найдено</span></div>'):'';
+  const sum=/^[1-9]\d{0,6}$/.test(q)&&document.activeElement===$('find')?'<div data-sum="'+q+'"><span>+ Без штрихкода</span><b>'+money(Number(q))+'</b></div>':'';
+  r.innerHTML=q?sum+(res.length?res.map((id,i)=>'<div class="'+(i===ri?'sel':'')+'" data-id="'+esc(id)+'">'+nameHtml({id:id,name:P[id].name})+'<b>'+money(P[id].price||0)+' · '+stockOf(id)+' шт</b></div>').join(''):sum?'':'<div><span>Ничего не найдено</span></div>'):'';
   r.classList.toggle('show',!!q);
   if(q&&r.children[ri])r.children[ri].scrollIntoView({block:'nearest'});
 
@@ -216,12 +260,62 @@ function render(){
   const n=cart.reduce((a,x)=>a+(Number(x.qty)||0),0);
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
   netBadge();
+  drawRemote();
+  hostSync();
+}
+/* ---------- пульт ---------- */
+const liveHosts=()=>Object.entries(HOSTS).filter(([id,h])=>id!==MY&&h&&nowMs()-(h.ts||0)<70000).sort((a,b)=>(b[1].act||0)-(a[1].act||0)||(b[1].ts||0)-(a[1].ts||0));
+function host(){const l=liveHosts();return l.find(x=>x[0]===pick)||l[0]||null}
+function pull(){
+  const h=host();
+  cart=h?Object.values(h[1].cart||{}).map(x=>Object.assign({},x)):[];
+  done=h&&h[1].done||null;lastId=cart.length?cart[0].id:'';
+}
+function drawRemote(){
+  document.body.classList.toggle('remote',remote);
+  $('mode').textContent=remote?'Своя касса':'📱 Управлять ТВ';
+  if(!remote)return;
+  const l=liveHosts(),h=host();
+  $('rbar').innerHTML=!h?'Откройте кассу на ТВ-боксе — чек появится здесь':l.length<2?'Пульт: вы управляете чеком на кассе с пистолетом':'Касса: '+l.map((x,i)=>'<button data-h="'+esc(x[0])+'" class="'+(x[0]===h[0]?'on':'')+'">№'+(i+1)+' · строк '+Object.keys(x[1].cart||{}).length+'</button>').join('');
+}
+let hostT=0;
+function hostSync(){
+  clearTimeout(hostT);
+  hostT=setTimeout(()=>{
+    if(!window.KDB||!online)return;
+    const o=remote?null:{act:lastAct,cart:cart.map(x=>({k:x.k,id:x.id,name:x.name,price:x.price,qty:x.qty})),done:done?{title:done.title,sub:done.sub,err:!!done.err}:null};
+    const key=JSON.stringify(o);if(key===lastHost)return;lastHost=key;
+    window.KDB.host(o&&Object.assign(o,{ts:nowMs()}));
+  },150);
+}
+setInterval(()=>{lastHost='';if(remote){pull();render()}else hostSync()},25000);
+function setRemote(v){
+  remote=v;save('ds_kassa_remote',v);reset();confirming=false;clearDone();$('find').value='';
+  if(v)pull();else cart=load(K_CART,[]);
+  lastHost='';render();
+}
+// одна и та же команда: на своей кассе выполняется сразу, с пульта — уходит на кассу
+function act(c){
+  if(!remote)return apply(c);
+  const h=host();
+  if(!h||!online){beep(false);alert(online?'Касса на ТВ не открыта':'Нет интернета: пульт не работает');return}
+  window.KDB.cmd(h[0],Object.assign({ts:nowMs()},c));
+}
+function apply(c){
+  const i=cart.findIndex(x=>x.k===c.k);confirming=false;
+  if(c.t==='qty'){if(i>=0){clearDone();step(i,c.d)}}
+  else if(c.t==='del'){if(i>=0){clearDone();del(i)}}
+  else if(c.t==='add'){if(P[c.id]){lastAct=nowMs();beep(true);add(c.id)}}
+  else if(c.t==='sum'){if(c.v>0){clearDone();lastAct=nowMs();cart.unshift({k:newId(),id:'',name:'Без штрихкода',price:c.v,qty:1});sel=0;beep(true);render()}}
+  else if(c.t==='cancel')cancel();
+  // завершаем только если сумма та же, что видели на телефоне: пока нажимали, могли пикнуть ещё товар
+  else if(c.t==='finish'){if(cart.reduce((a,x)=>a+lineSum(x),0)===c.total){typed='';amt='';picked=false;q='';finish()}else{beep(false);render()}}
 }
 let liveDone=null,lastLive='',liveT=0;
 function liveSync(){
   clearTimeout(liveT);
   liveT=setTimeout(()=>{
-    if(!online||!window.KDB)return;
+    if(!online||!window.KDB||remote)return;
     let o=null;
     if(cart.length)o={state:'sale',ts:nowMs(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
     else if(liveDone)o={state:'done',ts:liveDone.ts,total:liveDone.total};
@@ -244,7 +338,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v10';
+const BUILD='v11';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -262,13 +356,13 @@ function add(id){
   clearDone();typed='';amt='';picked=false;q='';res=[];
   const p=P[id],i=cart.findIndex(x=>x.id===id);let it;
   if(i>=0){it=cart.splice(i,1)[0];it.qty=(Number(it.qty)||0)+1}
-  else it={id,name:p.name||'Товар',price:Number(p.price)||0,qty:1};
+  else it={k:newId(),id,name:p.name||'Товар',price:Number(p.price)||0,qty:1};
   cart.unshift(it);sel=0;lastId=id;render();
 }
 function notFound(code){beep(false);showDone('Товар не найден',code,true);render()}
 function scan(code){
   code=code.trim();if(!code)return;
-  lastScan=Date.now();
+  lastScan=Date.now();lastAct=nowMs();
   // если часть цифр уже попала в количество — вернуть как было
   if(typed&&cart[sel])cart[sel].qty=orig;
   typed='';amt='';picked=false;q='';res=[];
@@ -318,7 +412,7 @@ function cancel(){
 function enter(){
   if(q){if(/^\d{4,}$/.test(q))scan(q);else if(res[ri]){beep(true);add(res[ri])}else{beep(false);q='';res=[]}render();return}
   if(amt){                                            // цена товара без штрихкода: ещё одна строка чека
-    clearDone();cart.unshift({id:'',name:'Без штрихкода',price:Number(amt),qty:1});sel=0;amt='';picked=false;beep(true);render();return;
+    clearDone();cart.unshift({k:newId(),id:'',name:'Без штрихкода',price:Number(amt),qty:1});lastAct=nowMs();sel=0;amt='';picked=false;beep(true);render();return;
   }
   if(typed){                                          // набрано количество: Enter подтверждает, следующий Enter завершает
     if(typed.length>=8){scan(typed);return}
@@ -385,6 +479,7 @@ window.addEventListener('appinstalled',()=>{ip=null;instHide()});
 $('iy').onclick=instGo;$('in').onclick=()=>{try{sessionStorage.ds_inst_no=1}catch(_){}instHide()};
 let shiftAlone=false;
 document.addEventListener('keyup',e=>{
+  if(remote||e.target===$('find'))return;
   if(e.key!=='Shift')return;
   if(!shiftAlone)return;shiftAlone=false;
   if(instOpen())return;
@@ -393,6 +488,7 @@ document.addEventListener('keyup',e=>{
   if(cart.length){confirming=true;render()}
 });
 document.addEventListener('keydown',e=>{
+  if(remote||e.target===$('find'))return;
   if(e.altKey&&e.code==='F1'){e.preventDefault();toggleHist();return}
   if(histOn){
     e.preventDefault();
@@ -426,14 +522,38 @@ document.addEventListener('keydown',e=>{
   else if(k==='Delete'){if(!q&&cart.length)del(sel)}
   else if(k==='Escape'){if(!q&&typed&&cart[sel])cart[sel].qty=orig;typed='';amt='';q='';res=[];clearDone();render()}
 });
-document.addEventListener('mousedown',e=>e.preventDefault()); // кнопки не забирают клавиатуру
+document.addEventListener('mousedown',e=>{if(e.target!==$('find'))e.preventDefault()}); // кнопки не забирают клавиатуру
 $('rows').addEventListener('click',e=>{
   const row=e.target.closest('.row');if(!row)return;
+  const x=cart[+row.dataset.i],b=e.target.closest('[data-a]');if(!x)return;
+  if(b){const a=b.dataset.a;act(a==='x'?{t:'del',k:x.k}:{t:'qty',k:x.k,d:a==='+'?1:-1});return}
   clearDone();sel=+row.dataset.i;picked=true;typed='';render()
 });
-$('res').addEventListener('click',e=>{const d=e.target.closest('div[data-id]');if(d)add(d.dataset.id)});
-$('go').onclick=()=>enter();
-$('no').onclick=()=>{if(cart.length)confirming=true;render()};
+function findClear(){$('find').value='';q='';res=[];$('find').blur()}
+$('res').addEventListener('click',e=>{
+  const d=e.target.closest('div[data-id],div[data-sum]');if(!d)return;
+  const c=d.dataset.sum?{t:'sum',v:Number(d.dataset.sum)}:{t:'add',id:d.dataset.id};
+  findClear();act(c);render();
+});
+$('find').addEventListener('input',()=>{typed='';amt='';q=$('find').value;search();render()});
+$('find').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;e.preventDefault();
+  const v=$('find').value.trim(),id=/^\d{8,}$/.test(v)?findCode(v):res[0];
+  if(id){findClear();act({t:'add',id})}else beep(false);
+  render();
+});
+$('mode').onclick=()=>setRemote(!remote);
+$('rbar').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b){pick=b.dataset.h;pull();render()}});
+$('go').onclick=()=>{
+  if(!remote)return enter();
+  const total=cart.reduce((a,x)=>a+lineSum(x),0);
+  if(cart.length&&confirm('Завершить продажу на '+money(total)+'?'))act({t:'finish',total});
+};
+$('no').onclick=()=>{
+  if(!cart.length)return;
+  if(touch){if(confirm('Отменить чек?'))act({t:'cancel'});return}
+  confirming=true;render();
+};
 
 // сама обновляется: раз в минуту сверяет версию на сервере и перезагружается, когда чек пуст
 setInterval(async()=>{
@@ -444,12 +564,13 @@ setInterval(async()=>{
   }catch(e){}
 },60000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/Shopdastan/sw.js').catch(()=>{});
+if(remote)cart=[];
 render();
 </script>
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import {getDatabase,goOnline,goOffline,query,orderByChild,startAt,ref,onValue,set,get,push,update,increment} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import {getDatabase,goOnline,goOffline,query,orderByChild,startAt,ref,onValue,set,get,push,update,increment,remove,onDisconnect} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 const db=getDatabase(initializeApp({apiKey:"AIzaSyCLvX7Rx83A2Z0P2Jjs4XaCV1wFEEyvFuM",authDomain:"dastan-shop-catalogue.firebaseapp.com",databaseURL:"https://dastan-shop-catalogue-default-rtdb.firebaseio.com",projectId:"dastan-shop-catalogue",storageBucket:"dastan-shop-catalogue.firebasestorage.app",messagingSenderId:"435593086596",appId:"1:435593086596:web:1cb0c60fcda8a70d5924d1"}));
 const R=p=>p?ref(db,p):ref(db);
 const val=async p=>(await get(R(p))).val();
@@ -486,7 +607,21 @@ async function send(rec){
 }
 
 let gotProducts=false;
-window.KDB={send,live:o=>set(R('live'),o).catch(e=>{lastErr='live: '+String(e&&e.message||e).slice(0,50);netBadge()})};
+const fail=what=>e=>{lastErr=what+': '+String(e&&e.message||e).slice(0,50);netBadge()};
+window.KDB={send,
+  // live: что сейчас на кассе (видно в Финансах); hosts и cmd внутри него — для пульта
+  live:o=>update(R('live'),Object.assign({state:null,ts:null,total:null,items:null},o)).catch(fail('live')),
+  host:o=>{const r=R('live/hosts/'+MY);if(o)onDisconnect(r).remove().catch(()=>{});set(r,o).catch(fail('пульт'))},
+  cmd:(h,c)=>set(push(R('live/cmd/'+h)),c).catch(fail('пульт'))};
+onValue(R('live/hosts'),s=>{HOSTS=s.val()||{};if(remote){pull();render()}});
+const seen=new Set();
+onValue(R('live/cmd/'+MY),s=>{
+  Object.entries(s.val()||{}).forEach(([id,c])=>{
+    if(seen.has(id))return;seen.add(id);
+    remove(R('live/cmd/'+MY+'/'+id)).catch(()=>{});
+    if(c&&!remote&&Math.abs(nowMs()-c.ts)<30000)apply(c);   // старые команды не выполняем
+  });
+});
 onValue(R('products'),s=>{P=s.val()||{};gotProducts=true;saveProducts();render();flush()});
 onValue(R('categories'),s=>{CATS=s.val()||{};save(K_C,CATS);render()});
 onValue(R('deliveries'),s=>{D=s.val()||{};save(K_D,D)});
@@ -495,7 +630,7 @@ let offT=0,lastOn=Date.now();
 onValue(query(R('sales'),orderByChild('date'),startAt(new Date(Date.now()+5*3600000-3*86400000).toISOString().slice(0,10))),s=>{window.KRECENT=s.val()||{};if(histOn)drawHist()});
 onValue(R('.info/serverTimeOffset'),s=>{clockOff=Number(s.val())||0;render()});
 onValue(R('.info/connected'),s=>{
-  if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;lastLive='';render()}if(gotProducts)flush()}
+  if(s.val()){clearTimeout(offT);lastOn=Date.now();if(!online){online=true;lastLive='';lastHost='';render()}if(gotProducts)flush()}
   else{clearTimeout(offT);offT=setTimeout(()=>{online=false;render()},6000)}
 });
 // если связь пропала надолго (ТВ-бокс, Wi-Fi) — переподключаемся сами
