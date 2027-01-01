@@ -102,6 +102,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #rbar button{border:1px solid #3a3025;border-radius:8px;padding:6px 10px;color:#f3ead9}
 #rbar button.on{border-color:#d9a94a;color:#d9a94a}
 .remote #rbar{display:flex}
+.remote #rbar:empty{display:none}
 #find{display:none;flex:none;width:100%;height:50px;border:2px solid #d9a94a;border-radius:14px;background:#221c16;color:#f3ead9;font:600 17px Inter,Roboto,sans-serif;padding:0 14px;outline:0;user-select:text}
 .touch #find{display:block}
 .touch .btns kbd{display:none}
@@ -140,8 +141,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 }
 /* планшет лёжа: сумма и кнопки | товары | цифры */
 #pad{display:none}
-body.tab{--side:clamp(230px,23vw,300px);grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:12px;padding:12px}
-.tab #pad{display:flex;flex-direction:column;gap:10px;order:1;min-height:0}
+body.tab{--side:clamp(230px,23vw,300px);--mid:clamp(300px,30vw,420px);grid-template-columns:minmax(0,1fr) var(--mid) var(--side);gap:12px;padding:12px}
+.tab .right{order:1}
+.tab .total small{font-size:24px}.tab #total{font-size:clamp(46px,5.5vw,88px)}
+.tab .left #find{height:56px;font-size:19px}
+.tab #pad{display:flex;flex-direction:column;gap:10px;order:2;min-height:0}
 #pv{flex:none;height:96px;border:2px solid #d9a94a;border-radius:18px;background:#221c16;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 10px;text-align:center}
 #pv small{font-size:14px;color:#b3a58c;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pv b{font-size:32px;color:#d9a94a;white-space:nowrap}
@@ -300,6 +304,9 @@ const isTab=()=>touch&&tabQ.matches;
 let pad='',padK='';
 function drawPad(){
   document.body.classList.toggle('tab',isTab());
+  // на планшете поиск стоит над списком товаров (слева)
+  const f=$('find'),to=document.querySelector(isTab()?'.left':'.right');
+  if(f.parentNode!==to)to.insertBefore(f,to.querySelector(isTab()?'.panel':'.ph'));
   const x=cart.find(c=>c.k===padK);if(!x)padK='';
   $('pv').innerHTML=x?'<small>Количество: '+esc(nameParts(x).n)+'</small><b>'+(pad||x.qty)+' шт</b>'
     :pad?'<small>'+(pad.length>=8?'Штрихкод':'Сумма без штрихкода')+'</small><b>'+(pad.length>=8?esc(pad):money(Number(pad)))+'</b>'
@@ -342,7 +349,7 @@ function drawRemote(){
   $('mode').textContent=remote?'Своя касса':'📱 Управлять ТВ';
   if(!remote)return;
   const l=liveHosts(),h=host();
-  $('rbar').innerHTML=!h?'Откройте кассу на ТВ-боксе — чек появится здесь':l.length<2?'Пульт: вы управляете чеком на кассе с пистолетом':'Касса: '+l.map((x,i)=>'<button data-h="'+esc(x[0])+'" class="'+(x[0]===h[0]?'on':'')+'">№'+(i+1)+' · строк '+Object.keys(x[1].cart||{}).length+'</button>').join('');
+  $('rbar').innerHTML=!h?'Откройте кассу на ТВ-боксе — чек появится здесь':l.length<2?'':'Касса: '+l.map((x,i)=>'<button data-h="'+esc(x[0])+'" class="'+(x[0]===h[0]?'on':'')+'">№'+(i+1)+' · строк '+Object.keys(x[1].cart||{}).length+'</button>').join('');
 }
 let hostT=0;
 function hostSync(){
@@ -405,7 +412,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v13';
+const BUILD='v14';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
