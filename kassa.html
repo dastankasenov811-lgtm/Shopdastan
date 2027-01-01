@@ -138,6 +138,29 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .btns kbd{display:none}
   #hist{padding:16px}
 }
+/* планшет лёжа: сумма и кнопки | товары | цифры */
+#pad{display:none}
+body.tab{--side:clamp(230px,23vw,300px);grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:12px;padding:12px}
+.tab #pad{display:flex;flex-direction:column;gap:10px;order:1;min-height:0}
+#pv{flex:none;height:96px;border:2px solid #d9a94a;border-radius:18px;background:#221c16;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 10px;text-align:center}
+#pv small{font-size:14px;color:#b3a58c;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pv b{font-size:32px;color:#d9a94a;white-space:nowrap}
+#keys{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(5,minmax(0,1fr));gap:10px}
+#keys button{border:1px solid #3a3025;border-radius:16px;background:#221c16;font-size:32px;font-weight:700;touch-action:manipulation}
+#keys button:active{background:#3a3025}
+#keys .ok{grid-column:1/-1;background:#d9a94a;color:#17130f;font-size:24px}
+.tab .brand{font-size:19px;min-height:0;gap:8px}
+.tab .head{display:none}
+.tab .row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n p" "q s";padding:10px 14px;row-gap:8px;font-size:19px}
+.tab .row .n{grid-area:n}.tab .row .q{grid-area:q;justify-content:flex-start}.tab .row .p{grid-area:p;font-weight:700}.tab .row .st{grid-area:s;text-align:right;font-size:15px}
+.tab .row .st:before{content:"остаток: "}
+.tab .n1{font-size:21px;white-space:normal}.tab .n2{white-space:normal;min-height:0;font-size:15px}
+.tab .btns{grid-template-columns:1fr;gap:12px}
+.tab .btns button{height:clamp(76px,14vh,112px);font-size:24px;line-height:1.2;touch-action:manipulation}
+.tab .btns .go{order:-1}
+.tab .btns button.arm{background:#f3ead9;color:#17130f;border:4px solid #d9a94a}
+.tab .btns .no.arm{background:#b8472f;color:#fff;border-color:#e08a6a}
+@media(max-height:700px){.tab .ph{display:none!important}.tab .total,.tab .total.big{flex:1}}
 #inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
 #inst.show{display:flex}
 #inst div{background:#221c16;border:2px solid #d9a94a;border-radius:22px;padding:36px 44px;text-align:center;max-width:560px}
@@ -169,6 +192,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
     <button class="go" id="go" tabindex="-1">Завершить<kbd>Enter</kbd></button>
   </div>
 </div>
+<div id="pad"><div id="pv"></div><div id="keys">
+  <button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button>
+  <button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button>
+  <button data-n="7">7</button><button data-n="8">8</button><button data-n="9">9</button>
+  <button data-n="c">C</button><button data-n="0">0</button><button data-n="b">⌫</button>
+  <button class="ok" data-n="ok">Ввод</button>
+</div></div>
 <div id="cf"><div><h2>Отменить чек?</h2><p>Shift — да, отменить &nbsp;·&nbsp; любая другая клавиша — нет</p></div></div>
 
 <div id="hist"><h1>Чеки</h1><div class="sub">Alt+F1 или Esc — закрыть · ↑↓ — прокрутка</div><div id="hb"></div></div>
@@ -261,8 +291,44 @@ function render(){
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
   netBadge();
   drawRemote();
+  drawPad();
   hostSync();
 }
+/* ---------- планшет: цифры и кнопки в два нажатия ---------- */
+const tabQ=matchMedia('(min-width:901px) and (min-height:501px)');
+const isTab=()=>touch&&tabQ.matches;
+let pad='',padK='';
+function drawPad(){
+  document.body.classList.toggle('tab',isTab());
+  const x=cart.find(c=>c.k===padK);if(!x)padK='';
+  $('pv').innerHTML=x?'<small>Количество: '+esc(nameParts(x).n)+'</small><b>'+(pad||x.qty)+' шт</b>'
+    :pad?'<small>'+(pad.length>=8?'Штрихкод':'Сумма без штрихкода')+'</small><b>'+(pad.length>=8?esc(pad):money(Number(pad)))+'</b>'
+    :'<small>Наберите сумму</small><b>0</b>';
+}
+function padKey(n){
+  clearDone();
+  if(n==='c'){if(!pad)padK='';pad=''}
+  else if(n==='b')pad=pad.slice(0,-1);
+  else if(n==='ok'){
+    const v=pad,k=padK;pad='';padK='';
+    if(k){if(v)act({t:'setqty',k,v:Number(v)})}
+    else if(v.length>=8){const id=findCode(v);if(id)act({t:'add',id});else notFound(v)}
+    else if(v)act({t:'sum',v:Number(v)});
+  }else if(pad.length<(padK?4:14)&&(pad||n!=='0'))pad+=n;
+  render();
+}
+$('keys').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(b)padKey(b.dataset.n)});
+tabQ.addEventListener('change',()=>render());
+const LBL={go:$('go').innerHTML,no:$('no').innerHTML};
+let arm='',armSum=0,armT=0;
+const cartSum=()=>cart.reduce((a,x)=>a+lineSum(x),0);
+function disarm(){arm='';clearTimeout(armT);['go','no'].forEach(id=>{$(id).classList.remove('arm');$(id).innerHTML=LBL[id]})}
+// первое нажатие — кнопка меняется, второе — выполняется; если чек успел измениться, спрашиваем заново
+function twice(id,text){
+  if(arm===id&&armSum===cartSum()){disarm();return true}
+  disarm();arm=id;armSum=cartSum();$(id).classList.add('arm');$(id).textContent=text;armT=setTimeout(disarm,4000);return false;
+}
+
 /* ---------- пульт ---------- */
 const liveHosts=()=>Object.entries(HOSTS).filter(([id,h])=>id!==MY&&h&&nowMs()-(h.ts||0)<70000).sort((a,b)=>(b[1].act||0)-(a[1].act||0)||(b[1].ts||0)-(a[1].ts||0));
 function host(){const l=liveHosts();return l.find(x=>x[0]===pick)||l[0]||null}
@@ -304,6 +370,7 @@ function act(c){
 function apply(c){
   const i=cart.findIndex(x=>x.k===c.k);confirming=false;
   if(c.t==='qty'){if(i>=0){clearDone();step(i,c.d)}}
+  else if(c.t==='setqty'){if(i>=0&&c.v>0){clearDone();step(i,c.v-cart[i].qty)}}
   else if(c.t==='del'){if(i>=0){clearDone();del(i)}}
   else if(c.t==='add'){if(P[c.id]){lastAct=nowMs();beep(true);add(c.id)}}
   else if(c.t==='sum'){if(c.v>0){clearDone();lastAct=nowMs();cart.unshift({k:newId(),id:'',name:'Без штрихкода',price:c.v,qty:1});sel=0;beep(true);render()}}
@@ -338,7 +405,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v12';
+const BUILD='v13';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -527,7 +594,9 @@ $('rows').addEventListener('click',e=>{
   const row=e.target.closest('.row');if(!row)return;
   const x=cart[+row.dataset.i],b=e.target.closest('[data-a]');if(!x)return;
   if(b){const a=b.dataset.a;act(a==='x'?{t:'del',k:x.k}:{t:'qty',k:x.k,d:a==='+'?1:-1});return}
-  clearDone();sel=+row.dataset.i;picked=true;typed='';render()
+  clearDone();sel=+row.dataset.i;typed='';
+  if(isTab()){padK=padK===x.k?'':x.k;pad=''}else picked=true;
+  render()
 });
 function findClear(){$('find').value='';q='';res=[];$('find').blur()}
 $('res').addEventListener('click',e=>{
@@ -545,12 +614,17 @@ $('find').addEventListener('keydown',e=>{
 $('mode').onclick=()=>setRemote(!remote);
 $('rbar').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b){pick=b.dataset.h;pull();render()}});
 $('go').onclick=()=>{
+  if(isTab()){
+    if(cart.length&&twice('go','Нажмите ещё раз — завершить')){const total=cartSum();pad='';padK='';act({t:'finish',total})}
+    return;
+  }
   if(!remote)return enter();
   const total=cart.reduce((a,x)=>a+lineSum(x),0);
   if(cart.length&&confirm('Завершить продажу на '+money(total)+'?'))act({t:'finish',total});
 };
 $('no').onclick=()=>{
   if(!cart.length)return;
+  if(isTab()){if(twice('no','Нажмите ещё раз — отменить')){pad='';padK='';act({t:'cancel'})}return}
   if(touch){if(confirm('Отменить чек?'))act({t:'cancel'});return}
   confirming=true;render();
 };
