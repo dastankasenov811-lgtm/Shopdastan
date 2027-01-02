@@ -390,6 +390,15 @@ body{font-family:'Nunito',sans-serif;background:#1a1a2e;min-height:100vh;overscr
 .free-box{width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;background:var(--t-card);color:var(--t-txt);border-radius:20px 20px 0 0;padding:16px}
 .free-search{width:100%;box-sizing:border-box;margin:10px 0;padding:11px;border-radius:12px;border:2px solid var(--t-line);background:var(--t-card2);color:var(--t-txt);font-family:inherit;font-size:14px}
 #free-list,#catman-list,#catpick-list{overflow-y:auto;flex:1;min-height:80px}
+.dup-box{border:2px solid #f5b301;border-radius:14px;padding:10px;margin:0 0 10px;background:rgba(245,179,1,.12);font-size:14px}
+.dup-box>b{display:block;margin-bottom:6px;color:#f5b301}
+.dup-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.dup-row img{width:46px;height:46px;object-fit:cover;border-radius:8px;flex:none}
+.dup-row>div{flex:1;min-width:0}
+.dup-box button{border:0;border-radius:10px;padding:10px 12px;font-weight:700;font-size:14px;background:#f5b301;color:#1a1a2e;cursor:pointer;flex:none}
+.dup-box button.no{background:transparent;color:inherit;border:1px solid #888}
+.dup-acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.ic-see{display:block;width:100%;margin-top:8px;border:2px solid #f5b301;border-radius:12px;padding:10px;background:transparent;color:#f5b301;font-weight:700;font-size:14px;cursor:pointer}
 #qa-overlay{display:none;position:fixed;inset:0;z-index:150;background:var(--t-bg);color:var(--t-txt);overflow-y:auto;padding:12px}
 #qa-overlay.open{display:block}
 .qa-wrap{max-width:520px;margin:0 auto}
@@ -669,6 +678,7 @@ body{background:var(--t-bg);color:var(--t-txt)}
       <button type="button" class="qa-btn" onclick="qaNoPhoto()">Без фото</button>
     </div>
     <div id="qa-step2" style="display:none">
+      <div id="qa-dup"></div>
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img id="qa-thumb" alt="" onclick="qaShoot()"><div id="qa-status" style="flex:1;font-size:13px;color:var(--t-mut)"></div><button type="button" class="qa-f" style="width:auto;font-size:13px" onclick="qaShoot()">📷 Фото</button><button type="button" class="qa-f" id="qa-code" style="width:auto;font-size:13px" onclick="qaScan()">▌▍▌</button></div>
       <div id="qa-bc"></div>
       <div class="qa-row"><div><label>Категория</label><button type="button" class="qa-f" id="qa-cat" onclick="openCatPick('quick')"></button></div><div><label>Название</label><input class="qa-f" id="qa-name" autocomplete="off"></div></div>
@@ -3286,6 +3296,34 @@ function buildCatSelect(){
   catBtnSync();
 }
 
+// ---- «ТАКОЙ ТОВАР УЖЕ ЕСТЬ»: посмотреть и поправить, а не заводить второй ----
+let dupBack=null;
+// карточка существующего товара поверх добавления/накладной; back(id) — после сохранения
+function dupView(id,back){
+  const p=(window._products||{})[id];if(!p){showToast('Товар не найден');return;}
+  openProductModal({id,...p});
+  document.getElementById('prod-modal').style.zIndex=200;dupBack={id,back};
+}
+function dupSaved(){const d=dupBack;dupBack=null;if(d&&d.id===editingId)d.back(d.id);}
+// похожие по названию, весу и вкусу (для фото): только уверенные совпадения
+const dupLike=(it,max)=>invCandidates(it,max).filter(x=>x.sc>=0.6);
+function dupRowHtml(id){
+  const p=(window._products||{})[id]||{};
+  return (p.imageUrl?'<img src="'+esc2(p.imageUrl)+'" alt="">':'')+'<div><b>'+esc2(p.name||'товар')+'</b>'+[p.weight,p.info].filter(Boolean).map(x=>' · '+esc2(x)).join('')+'<br>'+esc2(String(p.price||0))+' ₸ · остаток '+esc2(String(p.qty||0))+'</div>';
+}
+function qaDupShow(ids,title){
+  qa.dupIds=ids;
+  qaEl('dup').innerHTML=ids.length?'<div class="dup-box"><b>'+esc2(title)+'</b>'+ids.map((id,n)=>'<div class="dup-row">'+dupRowHtml(id)+'<button type="button" onclick="qaDupView('+n+')">👁 Посмотреть</button></div>').join('')+'<div class="dup-acts"><button type="button" class="no" onclick="qaDupHide()">✕ Это другой товар</button></div></div>':'';
+  if(ids.length)qaEl('overlay').scrollTop=0;
+}
+function qaDupHide(){qa.dupNo=true;qa.dupBc=false;qaDupShow([],'');}
+function qaDupView(n){dupView(qa.dupIds[n],()=>qaReset(false));}
+function qaDupText(){
+  if(qa.dupBc||qa.dupNo)return;
+  const name=qaEl('name').value.trim(),info=qaEl('info').value.trim(),weight=qaEl('weight').value.trim();
+  qaDupShow(name?dupLike({name,info,weight},3).map(x=>x.id):[],'⚠️ Похоже, такой товар уже есть — посмотрите, он ли это');
+}
+
 // ---- БЫСТРОЕ ДОБАВЛЕНИЕ: снял -> цена -> следующий ----
 let qa={seq:0,code:'',file:null,imageUrl:'',cat:'',qty:'',price:'',active:'price',fresh:true,count:0,thumb:''};
 const qaEl=i=>document.getElementById('qa-'+i);
@@ -3299,12 +3337,13 @@ function qaOpen(noShoot){
 function qaScan(){openBarcodeScanner('quick');}
 function qaNoPhoto(){qa.askCode=false;qaShow(2);qaScan();}
 function qaDirty(){return qaEl('step2').style.display!=='none'&&!!(qaEl('name').value.trim()||qa.price||qa.file);}
+['name','weight','info'].forEach(k=>document.getElementById('qa-'+k).addEventListener('change',()=>qaDupText()));
 function qaClose(){
   if(qaDirty()&&!confirm('Этот товар не сохранён. Закрыть?'))return;
   qa.seq++;qaEl('overlay').classList.remove('open');
 }
 function qaReset(keep){
-  qa.seq++;qa.code='';qa.base=null;qa.askCode=true;qa.reading=null;qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
+  qa.seq++;qa.code='';qa.base=null;qa.dupBc=false;qa.dupNo=false;qaDupShow([],'');qa.askCode=true;qa.reading=null;qa.file=null;qa.imageUrl='';qaThumb('');qaEl('info').value='';qaEl('status').textContent='';
   if(!keep){qa.cat=qa.startCat||'';qa.qty='';qa.price='';qaEl('name').value='';qaEl('weight').value='';}
   qa.active='price';qa.fresh=true;qaShow(keep?2:1);qaDraw();
 }
@@ -3373,7 +3412,7 @@ function qaUse(f){
     try{
       const d=await readPack(f);if(seq!==qa.seq)return null;
       if(!d){qaEl('status').textContent='Название не прочиталось — впишите или переснимите';return null;}
-      qaFill(d);qaEl('status').textContent='✅ Проверьте и укажите цену';
+      qaFill(d);qaEl('status').textContent='✅ Проверьте и укажите цену';qaDupText();
       return d;
     }catch(e){if(seq===qa.seq)qaEl('status').textContent='Фото добавлено, прочитать не получилось — впишите вручную';return null;}
   })();
@@ -3385,11 +3424,11 @@ async function qaBarcode(code){
   const hit=Object.entries(window._products||{}).find(([,p])=>productHasBarcode(p,code));
   if(hit){
     const[id,p]=hit;
-    if(confirm('Такой товар уже есть: '+(p.name||'товар')+(p.info?' · '+p.info:'')+', '+(p.price||0)+' ₸.\nОткрыть его, чтобы изменить остаток или цену?')){
-      qa.seq++;qaEl('overlay').classList.remove('open');openProductModal({id,...p});
-    }else{qa.code='';qa.base={c:'r',t:'❌ '+code+' уже привязан к «'+(p.name||'товар')+'»'};qaShow(2);qaDraw();}
+    qa.code='';qa.base={c:'r',t:'❌ '+code+' уже привязан к «'+(p.name||'товар')+'»'};qa.dupBc=true;qaShow(2);qaDraw();
+    qaDupShow([id],'⚠️ Такой штрихкод уже есть в базе');
     return;
   }
+  if(qa.dupBc){qa.dupBc=false;qaDupShow([],'');}
   qa.code=code;qa.base={c:'m',t:'⏳ Сверяю с базами товаров…'};qaShow(2);qaDraw();
   const seq=qa.seq,stale=()=>seq!==qa.seq||qa.code!==code;
   const read=qa.reading?await qa.reading:null;if(stale())return;
@@ -3404,7 +3443,7 @@ async function qaBarcode(code){
     if(!mine.length){
       qa.base={c:'g',t:'✅ В базе: '+full};qaFill(d);
       if(d.imageUrl&&!qa.file){qa.imageUrl=d.imageUrl;qaThumb(d.imageUrl);}
-      qaEl('status').textContent='✅ Проверьте и укажите цену';
+      qaEl('status').textContent='✅ Проверьте и укажите цену';qaDupText();
     }else if(mine.some(w=>theirs.some(t=>catStem(w)===catStem(t))))qa.base={c:'g',t:'✅ Совпадает с фото: '+full};
     else qa.base={c:'y',t:'⚠️ В базе числится: '+full+' — проверьте, тот ли товар'};
   }
@@ -3569,6 +3608,7 @@ function renderProducts(){
 // ---- PRODUCT MODAL ----
 function openProductModal(p){
   if(!p){qaOpen();return;} // новый товар добавляется только быстрым добавлением
+  dupBack=null;document.getElementById('prod-modal').style.zIndex='';
   editingId=p?p.id:null;selFile=null;curEmoji=p?(p.emoji||"📦"):"📦";pendingLookupImageUrl=null;photoRemoved=false;
   document.getElementById('prod-modal-title').textContent=p?'Редактировать':'Новый товар';
   document.getElementById('f-name').value=p?p.name:'';document.getElementById('f-weight').value=p?p.weight:'';document.getElementById('f-info').value=(p&&p.info)||'';document.getElementById('f-price').value=p?p.price:'';document.getElementById('f-qty').value=(p&&p.qty!=null)?p.qty:'';
@@ -3804,7 +3844,7 @@ async function saveProduct(){
         n++;
       }
       showToast(n>1?'Добавлено товаров: '+n+' ✓':'Товар добавлен ✓');
-      document.getElementById('prod-modal').classList.remove('open');
+      document.getElementById('prod-modal').classList.remove('open');dupSaved();
     }catch(e){showToast('Ошибка: '+e.message);btn.disabled=false;btn.textContent='Сохранить';}
     return;
   }
@@ -3840,7 +3880,7 @@ async function saveProduct(){
     if(editingId){await window._set(window._ref(window._db,'products/'+editingId),data);showToast('Товар обновлён ✓');}
     else{const nr=window._push(window._ref(window._db,'products'));pid=nr.key;await window._set(nr,data);showToast('Товар добавлен ✓');}
     if(pendFile){window._products[pid]=window._products[pid]||data;await photoQueue(pid,pendFile);}
-    document.getElementById('prod-modal').classList.remove('open');
+    document.getElementById('prod-modal').classList.remove('open');dupSaved();
   }catch(e){showToast('Ошибка: '+e.message);btn.disabled=false;btn.textContent='Сохранить';}
 }
 async function deleteProduct(){
@@ -5544,6 +5584,11 @@ function invCard(g,gi){
     '<label class="ic-f"><small>'+(gi+1)+'. Название как на накладной'+(p?' · <span class="ic-tag">✓ в каталоге'+(it.matchedBy==='code'?' (по номеру)':it.matchedBy==='barcode'?' (по штрихкоду)':'')+'</span>':' · новый товар')+'</small><textarea class="inv-in ic-full" rows="2" onchange="invField('+i+',\'fullName\',this.value)">'+v(it.fullName||it.name)+'</textarea></label>'+
     '<div class="ic-three">'+inp('Цена закупа, ₸',it.price,'invSetCost('+i+',this.value)',num)+inp('С наценкой, ₸',invShownSale(it),'invSaleEdit('+i+',this.value)',num+' style="border-color:#e8c547;color:#f5c542"')+inp('Кол-во',it.qty,'invSetQty('+i+',this.value)',num)+'</div>'+
     '<div class="ic-sumrow"><div>Сумма: <b>'+(it.sum!=null?fmt(Math.round(it.sum))+' ₸':'—')+'</b></div><button class="ic-b" title="Вся карточка" onclick="invToggle('+i+')">'+(it.isOpen?'↑':'↓')+'</button><button class="ic-b ok'+(it.isDone?' on':'')+'" onclick="invDone('+i+')">✓</button></div>';
+  if(p)h+='<button class="ic-see" onclick="invSee('+i+')">👁 Уже есть в каталоге — посмотреть</button>';
+  else if(!it.noAuto&&!it.saved){
+    const c=dupLike(it,1)[0];
+    if(c)h+='<div class="dup-box" style="margin:8px 0 0"><b>⚠️ Похоже, уже есть — он или нет?</b><div class="dup-row">'+dupRowHtml(c.id)+'</div><div class="dup-acts"><button onclick="invSeeId('+i+',\''+esc2(c.id)+'\')">👁 Посмотреть</button><button onclick="invMatch('+i+',\''+esc2(c.id)+'\')">✓ Это он</button><button class="no" onclick="invMatch('+i+',\'\')">✕ Не он</button></div></div>';
+  }
   if(it.isOpen){
     h+='<div class="ic-panel">';
     h+='<div class="ic-bcrow">'+inp('Штрих-код',bc,'invBcInput('+i+',this.value)','inputmode="numeric" onkeydown="invBcKey(event,'+i+')"')+'<button class="ic-cam" title="Камера" onclick="invScanCam('+i+',-1)">📷</button></div>'+
@@ -5567,6 +5612,18 @@ function invCard(g,gi){
     h+='<button class="ic-mini" style="margin-top:8px;color:#ff9a90" onclick="invRemove('+i+')">✕ убрать позицию</button></div>';
   }
   return h+'</div>';
+}
+function invSee(i){invSeeId(i,invData.items[i].matchId);}
+function invSeeId(i,id){
+  const it=invData.items[i];
+  dupView(id,()=>{
+    // поправили карточку — значит это тот самый товар; накладная не должна перетереть новые правки старыми
+    if(it.matchId!==id){it.matchId=id;it.matchedBy='manual';it.noAuto=false;}
+    const p=(window._products||{})[id]||{};
+    delete it.ed;it.bcEdited=false;it.codeEdited=false;delete it.bcOld;delete it.codeOld;
+    it.saleManual=p.price!=null?Number(p.price):null;it.updatePrice=false;
+    invRenderRows();
+  });
 }
 // изменения пользователя для уже существующего товара
 async function invApplyEdits(it,company){
