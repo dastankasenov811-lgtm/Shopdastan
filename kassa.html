@@ -166,6 +166,14 @@ body.tab{--side:clamp(230px,23vw,300px);--mid:clamp(300px,30vw,420px);grid-templ
 .touch .btns button.arm{line-height:1.2;touch-action:manipulation;background:#f3ead9;color:#17130f;border:4px solid #d9a94a}
 .touch .btns .no.arm{background:#b8472f;color:#fff;border-color:#e08a6a}
 @media(max-height:700px){.tab .ph{display:none!important}.tab .total,.tab .total.big{flex:1}}
+/* пикнули, а товара нет: строка остаётся в чеке, пока её не уберут */
+.row.nf,.tab .row.nf{background:#5a1f15;box-shadow:inset 6px 0 0 #ff6a4d}
+.row.nf .n1{color:#ff8a70;font-weight:800;text-transform:uppercase}.row.nf .n2{color:#f3ead9}
+.row.nf .p{color:#ff8a70}
+.row.nf .q b{color:#ff8a70}
+#nfc{display:none;margin-top:8px;font-size:19px;font-weight:800;color:#ff8a70}
+#nfc.show{display:block}
+@media(max-width:900px),(max-height:500px) and (pointer:coarse){#nfc{margin:0;font-size:14px}}
 #inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
 #inst.show{display:flex}
 #inst div{background:#221c16;border:2px solid #d9a94a;border-radius:22px;padding:36px 44px;text-align:center;max-width:560px}
@@ -191,7 +199,7 @@ body.tab{--side:clamp(230px,23vw,300px);--mid:clamp(300px,30vw,420px);grid-templ
   <div id="rbar"></div>
   <input id="find" type="search" autocomplete="off" enterkeyhint="done" placeholder="Поиск или сумма">
   <div class="ph" id="ph"><img id="phi" alt=""></div>
-  <div class="total big" id="tot"><small>Итого</small><div id="total">0 ₸</div><small id="cnt"></small></div>
+  <div class="total big" id="tot"><small>Итого</small><div id="total">0 ₸</div><small id="cnt"></small><div id="nfc"></div></div>
   <div class="btns">
     <button class="no" id="no" tabindex="-1">Отменить<kbd>Shift</kbd></button>
     <button class="go" id="go" tabindex="-1">Завершить<kbd>Enter</kbd></button>
@@ -262,7 +270,7 @@ function beep(ok){
 
 function nameParts(x){
   const p=x.id&&P[x.id]?P[x.id]:null;
-  if(!p)return {c:'',n:x.name||'Товар',sub:''};
+  if(!p)return {c:'',n:x.name||'Товар',sub:x.nf?'Штрихкод '+x.code:''};
   return {c:(CATS[p.catId]||{}).name||'',n:p.name||x.name||'Товар',sub:[p.weight,p.info].filter(Boolean).join(' · ')};
 }
 function nameHtml(x){const t=nameParts(x);return '<div class="n"><div class="n1">'+(t.c?'<span class="c1">'+esc(t.c)+'</span> ':'')+'<span class="'+(t.c?'c2':'c1')+'">'+esc(t.n)+'</span></div><div class="n2">'+esc(t.sub)+'</div></div>'}
@@ -272,7 +280,7 @@ function render(){
   if(sel>=cart.length)sel=Math.max(0,cart.length-1);
   $('scan').classList.toggle('typing',(!!q&&document.activeElement!==$('find'))||!!amt);
   $('qt').textContent=q||(amt?'Без штрихкода: '+money(Number(amt)):HINT);
-  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q">'+(touch?'<button class="ctl" data-a="-">−</button><b>'+x.qty+'</b><button class="ctl" data-a="+">+</button><button class="ctl x" data-a="x">✕</button>':'<b>'+x.qty+'</b>')+'</div><div class="p">'+money(x.price)+'</div></div>'}).join('');
+  $('rows').innerHTML=cart.map((x,i)=>{const s=x.id?stockOf(x.id):null;return '<div class="row'+(i===sel?' sel':'')+(x.nf?' nf':'')+'" data-i="'+i+'">'+nameHtml(x)+'<div class="st'+(s!==null&&s<=0?' zero':'')+'">'+(s===null?'—':s+' шт')+'</div><div class="q">'+(x.nf?'<b>'+x.qty+'</b><button class="ctl x" data-a="x">✕</button>':touch?'<button class="ctl" data-a="-">−</button><b>'+x.qty+'</b><button class="ctl" data-a="+">+</button><button class="ctl x" data-a="x">✕</button>':'<b>'+x.qty+'</b>')+'</div><div class="p">'+(x.nf?'нет цены':money(x.price))+'</div></div>'}).join('');
   const cur=$('rows').children[sel];if(cur)cur.scrollIntoView({block:'nearest'});
 
   const c=$('center');let h='';
@@ -292,7 +300,8 @@ function render(){
   $('ph').classList.toggle('show',!!ph);$('tot').classList.toggle('big',!ph);
   $('cf').classList.toggle('show',confirming);
   $('total').textContent=money(cart.reduce((a,x)=>a+lineSum(x),0));
-  const n=cart.reduce((a,x)=>a+(Number(x.qty)||0),0);
+  const n=cart.reduce((a,x)=>a+(x.nf?0:Number(x.qty)||0),0),miss=cart.reduce((a,x)=>a+(x.nf?Number(x.qty)||0:0),0);
+  $('nfc').textContent=miss?'⚠ Не найдено: '+miss:'';$('nfc').classList.toggle('show',!!miss);
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
   netBadge();
   drawRemote();
@@ -320,7 +329,7 @@ function padKey(n){
   else if(n==='ok'){
     const v=pad,k=padK;pad='';padK='';
     if(k){if(v)act({t:'setqty',k,v:Number(v)})}
-    else if(v.length>=8){const id=findCode(v);if(id)act({t:'add',id});else notFound(v)}
+    else if(v.length>=8){const id=findCode(v);act(id?{t:'add',id}:{t:'nf',code:v})}
     else if(v)act({t:'sum',v:Number(v)});
   }else if(pad.length<(padK?4:14)&&(pad||n!=='0'))pad+=n;
   render();
@@ -357,7 +366,7 @@ function hostSync(){
   clearTimeout(hostT);
   hostT=setTimeout(()=>{
     if(!window.KDB||!online)return;
-    const o=remote?null:{act:lastAct,cart:cart.map(x=>({k:x.k,id:x.id,name:x.name,price:x.price,qty:x.qty})),done:done?{title:done.title,sub:done.sub,err:!!done.err}:null};
+    const o=remote?null:{act:lastAct,cart:cart.map(x=>Object.assign({k:x.k,id:x.id,name:x.name,price:x.price,qty:x.qty},x.nf?{nf:true,code:x.code}:{})),done:done?{title:done.title,sub:done.sub,err:!!done.err}:null};
     const key=JSON.stringify(o);if(key===lastHost)return;lastHost=key;
     window.KDB.host(o&&Object.assign(o,{ts:nowMs()}));
   },150);
@@ -382,6 +391,7 @@ function apply(c){
   else if(c.t==='del'){if(i>=0){clearDone();del(i)}}
   else if(c.t==='add'){if(P[c.id]){lastAct=nowMs();beep(true);add(c.id)}}
   else if(c.t==='sum'){if(c.v>0){clearDone();lastAct=nowMs();cart.unshift({k:newId(),id:'',name:'Без штрихкода',price:c.v,qty:1});sel=0;beep(true);render()}}
+  else if(c.t==='nf'){if(c.code){lastAct=nowMs();notFound(String(c.code))}}
   else if(c.t==='cancel')cancel();
   // завершаем только если сумма та же, что видели на телефоне: пока нажимали, могли пикнуть ещё товар
   else if(c.t==='finish'){if(cart.reduce((a,x)=>a+lineSum(x),0)===c.total){typed='';amt='';picked=false;q='';finish()}else{beep(false);render()}}
@@ -392,7 +402,7 @@ function liveSync(){
   liveT=setTimeout(()=>{
     if(!online||!window.KDB||remote)return;
     let o=null;
-    if(cart.length)o={state:'sale',ts:nowMs(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
+    if(cart.length)o={state:'sale',ts:nowMs(),total:cart.reduce((a,x)=>a+lineSum(x),0),items:cart.filter(x=>!x.nf).map(x=>{const t=nameParts(x);return {n:(t.c?t.c+' ':'')+t.n+(t.sub?' · '+t.sub:''),qty:x.qty,price:x.price,sum:lineSum(x)}})};
     else if(liveDone)o={state:'done',ts:liveDone.ts,total:liveDone.total};
     const key=JSON.stringify(o&&Object.assign({},o,{ts:0}));
     if(key===lastLive)return;lastLive=key;
@@ -413,7 +423,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v15';
+const BUILD='v16';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
@@ -434,7 +444,13 @@ function add(id){
   else it={k:newId(),id,name:p.name||'Товар',price:Number(p.price)||0,qty:1};
   cart.unshift(it);sel=0;lastId=id;render();
 }
-function notFound(code){beep(false);showDone('Товар не найден',code,true);render()}
+function notFound(code){
+  clearDone();beep(false);
+  const i=cart.findIndex(x=>x.nf&&x.code===code);let it;
+  if(i>=0){it=cart.splice(i,1)[0];it.qty++}
+  else it={k:newId(),id:'',nf:true,code,name:'Товар не найден',price:0,qty:1};
+  cart.unshift(it);sel=0;lastId='';render();
+}
 function scan(code){
   code=code.trim();if(!code)return;
   lastScan=Date.now();lastAct=nowMs();
@@ -442,7 +458,8 @@ function scan(code){
   if(typed&&cart[sel])cart[sel].qty=orig;
   typed='';amt='';picked=false;q='';res=[];
   const id=findCode(code);
-  if(id){beep(true);add(id)}else notFound(code);
+  // товар уже завели в базу и пикнули снова — красная строка больше не нужна
+  if(id){cart=cart.filter(x=>!(x.nf&&x.code===code));beep(true);add(id)}else notFound(code);
 }
 function search(){
   const s=q.trim().toLowerCase();
@@ -497,7 +514,7 @@ function enter(){
   if(cart.length)finish();
 }
 const newId=()=>'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const taken=()=>cart.filter(x=>Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0,cost:x.id?costOf(x.id):0}));
+const taken=()=>cart.filter(x=>!x.nf&&Number(x.qty)>0).map(x=>({productId:x.id,name:x.name,qty:Number(x.qty),price:Number(x.price)||0,cost:x.id?costOf(x.id):0}));
 function push(rec){const a=load(K_Q,[]);a.push(rec);save(K_Q,a)}
 function reset(){lastId='';cart=[];sel=0;typed='';amt='';picked=false;q='';res=[]}
 function finish(){
@@ -616,7 +633,7 @@ $('find').addEventListener('input',()=>{typed='';amt='';q=$('find').value;search
 $('find').addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;e.preventDefault();
   const v=$('find').value.trim(),id=/^\d{8,}$/.test(v)?findCode(v):res[0];
-  if(id){findClear();act({t:'add',id})}else beep(false);
+  if(id){findClear();act({t:'add',id})}else if(/^\d{8,}$/.test(v)){findClear();act({t:'nf',code:v})}else beep(false);
   render();
 });
 $('mode').onclick=()=>setRemote(!remote);
