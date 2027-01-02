@@ -39,14 +39,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .sel .q b{border-color:#d9a94a;color:#d9a94a}
 .p,.s{text-align:right;white-space:nowrap}
 .s{font-weight:700}
-.center{position:absolute;inset:0;background:#221c16;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
+.center{position:absolute;top:0;right:0;bottom:0;left:0;background:#221c16;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
 .center.show{display:flex}
 .center .lbl{font-size:26px;color:#b3a58c}
-.center .big{font-size:clamp(60px,9vw,130px);font-weight:800}
+.center .big{font-size:8vw;font-size:clamp(60px,9vw,130px);font-weight:800}
 .center i{width:120px;height:120px;border-radius:50%;border:4px solid #d9a94a;color:#d9a94a;font-size:64px;font-style:normal;display:grid;place-items:center}
 .center i.err{border-color:#e08a6a;color:#e08a6a}
 .center .ttl{font-size:46px;font-weight:800}
-#res{position:absolute;inset:0;background:#221c16;display:none;overflow-y:auto}
+#res{position:absolute;top:0;right:0;bottom:0;left:0;background:#221c16;display:none;overflow-y:auto}
 #res.show{display:block}
 #res div{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid #3a3025;font-size:21px;cursor:pointer}
 #res div.sel{background:#2a231b;box-shadow:inset 4px 0 0 #d9a94a}
@@ -61,15 +61,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ph.show{display:flex}
 .ph img{width:100%;height:100%;object-fit:contain}
 .total small{font-size:19px;color:#b3a58c;display:block;min-height:24px}
-#total{font-size:clamp(30px,min(4.9vw,11vh),72px);font-weight:800;color:#d9a94a;margin:8px 0;white-space:nowrap}
+#total{font-size:5vw;font-size:clamp(30px,min(4.9vw,11vh),72px);font-weight:800;color:#d9a94a;margin:8px 0;white-space:nowrap}
 .btns{display:grid;grid-template-columns:1fr 1.35fr;gap:12px;flex:none}
-.btns button{min-width:0;padding:0 4px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:clamp(58px,13vh,92px);font-weight:700}
-.btns .go{background:#d9a94a;color:#17130f;font-size:clamp(15px,1.7vw,26px)}
-.btns .no{border:1px solid #3a3025;color:#b3a58c;font-size:clamp(14px,1.4vw,21px)}
+.btns button{min-width:0;padding:0 4px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:12vh;height:clamp(58px,13vh,92px);font-weight:700}
+.btns .go{background:#d9a94a;color:#17130f;font-size:1.7vw;font-size:clamp(15px,1.7vw,26px)}
+.btns .no{border:1px solid #3a3025;color:#b3a58c;font-size:1.4vw;font-size:clamp(14px,1.4vw,21px)}
 .btns kbd{font-size:14px;font-weight:600;line-height:1;font-family:inherit;padding:4px 10px;border-radius:7px;border:1px solid currentColor;opacity:.75}
-#cf{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:8}
+#cf{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:8}
 #cf.show{display:flex}
-#hist{position:fixed;inset:0;background:#17130f;z-index:7;display:none;flex-direction:column;padding:24px 32px;overflow:hidden}
+#hist{position:fixed;top:0;right:0;bottom:0;left:0;background:#17130f;z-index:7;display:none;flex-direction:column;padding:24px 32px;overflow:hidden}
 #hist.show{display:flex}
 #hist h1{font-size:30px;margin-bottom:4px}#hist .sub{color:#b3a58c;font-size:17px;margin-bottom:14px}
 #hb{flex:1;overflow:auto}
@@ -112,7 +112,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ctl.x{color:#e08a6a;font-size:20px;margin-left:8px}
 /* телефон и планшет «стоя»: своя раскладка */
 @media(max-width:900px),(max-height:500px) and (pointer:coarse){
-  body{position:fixed;inset:0;height:auto;display:flex;flex-direction:column;gap:8px;padding:8px 8px calc(14px + env(safe-area-inset-bottom,0px))}
+  body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;display:flex;flex-direction:column;gap:8px;padding:8px 8px calc(14px + env(safe-area-inset-bottom,0px))}
   .left,.right{display:contents}
   .brand{order:1;min-height:0;font-size:17px;gap:6px 8px;justify-content:flex-start}
   .brand .ttl{display:none}
@@ -174,7 +174,9 @@ body.tab{--side:clamp(230px,23vw,300px);--mid:clamp(300px,30vw,420px);grid-templ
 #nfc{display:none;margin-top:8px;font-size:19px;font-weight:800;color:#ff8a70}
 #nfc.show{display:block}
 @media(max-width:900px),(max-height:500px) and (pointer:coarse){#nfc{margin:0;font-size:14px}}
-#inst{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
+@media(min-width:901px){body:not(.touch){grid-template-columns:31vw minmax(0,1fr)}}
+body:not(.touch) .total small{font-size:28px}body:not(.touch) #cnt{font-size:24px}
+#inst{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9}
 #inst.show{display:flex}
 #inst div{background:#221c16;border:2px solid #d9a94a;border-radius:22px;padding:36px 44px;text-align:center;max-width:560px}
 #inst h2{font-size:30px;margin-bottom:10px}
@@ -218,7 +220,7 @@ body.tab{--side:clamp(230px,23vw,300px);--mid:clamp(300px,30vw,420px);grid-templ
 <div id="inst"><div><h2>Установить кассу как приложение?</h2><p>Откроется на весь экран, отдельно от браузера</p><button class="y" id="iy">Установить</button><button class="n" id="in">Не сейчас</button></div></div>
 
 <script>
-const HINT='Наведите пистолет на товар или введите название / штрихкод';
+const HINT='Наведите пистолет или введите название';
 const K_C='ds_kassa_cats',K_CART='ds_kassa_cart',K_Q='ds_kassa_q',K_P='ds_kassa_products',K_D='ds_kassa_deliveries';
 const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -303,11 +305,23 @@ function render(){
   const n=cart.reduce((a,x)=>a+(x.nf?0:Number(x.qty)||0),0),miss=cart.reduce((a,x)=>a+(x.nf?Number(x.qty)||0:0),0);
   $('nfc').textContent=miss?'⚠ Не найдено: '+miss:'';$('nfc').classList.toggle('show',!!miss);
   $('cnt').textContent=cart.length?'товаров: '+Math.round(n*1000)/1000:'';
+  fitTotal();
   netBadge();
   drawRemote();
   drawPad();
   hostSync();
 }
+// касса на мониторе/ТВ: «Итого» как можно крупнее, но чтобы влезало
+function fitTotal(){
+  const e=$('total');e.style.fontSize='';
+  if(touch||innerWidth<=900)return;
+  const w=$('tot').clientWidth-24;
+  e.style.display='inline-block';e.style.alignSelf='center';e.style.fontSize='100px';
+  const n=e.offsetWidth;e.style.display=e.style.alignSelf='';
+  if(w>0&&n>0)e.style.fontSize=Math.floor(Math.min(100*w/n,innerHeight*0.17))+'px';
+}
+window.addEventListener('resize',()=>render());
+
 /* ---------- планшет: цифры и кнопки в два нажатия ---------- */
 const tabQ=matchMedia('(min-width:901px) and (min-height:501px)');
 const isTab=()=>touch&&tabQ.matches;
@@ -423,7 +437,7 @@ function drawHist(){
 }
 function toggleHist(){histOn=!histOn;$('hist').classList.toggle('show',histOn);if(histOn){drawHist();$('hb').scrollTop=0}}
 let lastErr='';
-const BUILD='v16';
+const BUILD='v17';
 function netBadge(){
   liveSync();
   const n=load(K_Q,[]).length,el=$('net');
